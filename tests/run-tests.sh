@@ -129,13 +129,15 @@ check "review: a mechanism without limits" "$work/bad.json" \
 check_not "review: a soft limit set in a constants config counts" "$work/bad.json" \
   'ClimberCompBot looks like a position mechanism'
 check_not "review: wheelRadius is not radians" "$work/bad.json" 'wheelRadius'
-# Java 17 on Windows reads the script as Cp1252, so a non-ASCII string literal (such as "—") would
-# not match the UTF-8 reference files there. Use \u escapes in FrcReview's own code instead.
-nonascii=$(awk '/BEGIN SHARED ROBOT MODEL/ { s = 1 } /END SHARED ROBOT MODEL/ { s = 0; next }
-  !s && !/^[ \t]*(\/\/|\*|\/\*)/ { print FNR ": " $0 }' \
-  "$repo/plugins/scream-tools/skills/frc-code-review/scripts/FrcReview.java" | LC_ALL=C grep '"[^"]*[^ -~	][^"]*"' || true)
+# Java 17 on Windows reads a script as Cp1252, so a non-ASCII character in code (such as "\u2014"
+# written as the character itself) is garbled there, or fails to match UTF-8 reference files.
+# Code in both scripts must be ASCII; use \u escapes. Comments may use any character.
+nonascii=$(for f in "$repo/plugins/scream-tools/skills/frc-code-review/scripts/FrcReview.java" \
+    "$repo/plugins/scream-tools/skills/frc-visualize-code/scripts/FrcVisualize.java"; do
+  awk -v f="$(basename "$f")" '!/^[ \t]*(\/\/|\*|\/\*)/ { print f ":" FNR ": " $0 }' "$f"; done \
+  | LC_ALL=C grep '[^ -~	]' || true)
 if [ -z "$nonascii" ]; then pass=$((pass + 1)); else
-  fail=$((fail + 1)); echo "FAIL: non-ASCII string literal in FrcReview.java (use a \\u escape)"; echo "$nonascii" | sed 's/^/      /'; fi
+  fail=$((fail + 1)); echo "FAIL: non-ASCII character in script code (use a \\u escape)"; echo "$nonascii" | sed 's/^/      /'; fi
 # Every row of every API table in references/ must have a known match kind and 4-digit years.
 refs="$repo/plugins/scream-tools/skills/frc-code-review/references"
 bad_rows=$(for f in "$refs"/*.md; do tr -d '\r' < "$f" | awk -v f="$(basename "$f")" '

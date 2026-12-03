@@ -3325,7 +3325,7 @@ class RobotModel {
     }
     errorsPerFile.forEach((f, n) -> warnings.add("Parse errors in " + f + " (" + n
         + "). Results for that file may be incomplete; this JDK is "
-        + Runtime.version().feature() + " — newer Java syntax needs a newer JDK."));
+        + Runtime.version().feature() + " \u2014 newer Java syntax needs a newer JDK."));
     for (CompilationUnitTree cu : units) {
       sources.put(cu, cu.getSourceFile().getCharContent(true).toString());
       String pkg = cu.getPackageName() == null ? "" : cu.getPackageName().toString();
