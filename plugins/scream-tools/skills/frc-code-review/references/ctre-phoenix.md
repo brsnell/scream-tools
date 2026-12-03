@@ -23,12 +23,19 @@ Victor SPX. Phoenix 6 2025 changed `StatusSignal.getValue()` to return a unit ty
 ## Sources
 
 Checked 2026-12-03 against CTRE's
-[2024 kickoff release notes](https://store.ctr-electronics.com/blogs/news/2024-frc-kickoff-phoenix-software-release),
-the [Phoenix 5 deprecated list](https://api.ctr-electronics.com/phoenix/release/java/deprecated-list.html)
-and [New for 2025](https://v6.docs.ctr-electronics.com/en/2025/docs/yearly-changes/yearly-changelog.html).
+[2024 kickoff release notes](https://store.ctr-electronics.com/blogs/news/2024-frc-kickoff-phoenix-software-release)
+("the TalonFX, CANcoder, and Pigeon2 classes in v5 are deprecated (but still present!) for 2024
+and will be removed in 2025"),
+[New for 2025](https://v6.docs.ctr-electronics.com/en/2025/docs/yearly-changes/yearly-changelog.html)
+and [New for 2026](https://v6.docs.ctr-electronics.com/en/latest/docs/yearly-changes/yearly-changelog.html).
 
-- Confirmed: the Phoenix 5 `TalonFX`, `CANCoder` and `Pigeon2` classes deprecated in 2024 and
-  marked for removal in 2025 (Phoenix 5 itself is still maintained for other devices);
-  `SupplyCurrentThreshold` and `SupplyTimeThreshold` replaced in 2025 by the optional
-  `SupplyCurrentLowerLimit` and `SupplyCurrentLowerTime`, which behave differently, so the values
-  need re-checking rather than renaming.
+- 2025: "SupplyCurrentThreshold and SupplyTimeThreshold have been replaced with (optional)
+  SupplyCurrentLowerLimit and SupplyCurrentLowerTime parameters", which work differently; also
+  deprecated `Pigeon2.getAngle()`, `Pigeon2.getRate()` and `TalonFX.setInverted()`. These three
+  are not in the table: the scan matches calls by name, and `getAngle()`, `getRate()` and
+  `setInverted()` are common on WPILib classes too (`Translation2d`, simulations, PWM motors), so
+  they would be reported on correct code. The review should mention them where it sees a Pigeon 2
+  or Talon FX.
+- 2026: the `new <Device>(id)` and `new <Device>(id, String canbus)` constructors are deprecated
+  and removed in 2027 (use `new <Device>(id, CANBus)`). The scan cannot match a constructor by its
+  arguments yet, so this is not checked; the review should mention it for 2026 projects.

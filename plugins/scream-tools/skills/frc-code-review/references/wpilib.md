@@ -8,7 +8,7 @@ Commands v2 (`edu.wpi.first.wpilibj2.command`) through 2026; 2027 moves WPILib t
 
 | Match | Requires import | Deprecated | Removed | Use instead |
 | --- | --- | --- | --- | --- |
-| `import edu.wpi.first.wpilibj.command` | — | 2020 | — | the command-based framework in `edu.wpi.first.wpilibj2.command` |
+| `import edu.wpi.first.wpilibj.command` | — | 2020 | 2023 | the command-based framework in `edu.wpi.first.wpilibj2.command` |
 | `import edu.wpi.first` | — | — | 2027 | the same class under `org.wpilib` (WPILib moved namespace in 2027) |
 | `type CommandBase` | edu.wpi.first.wpilibj2 | 2024 | 2025 | `Command` |
 | `type CommandGroupBase` | edu.wpi.first.wpilibj2 | 2023 | 2024 | `Commands.sequence(...)`, `Commands.parallel(...)` |
@@ -41,18 +41,24 @@ Commands v2 (`edu.wpi.first.wpilibj2.command`) through 2026; 2027 moves WPILib t
 
 ## Sources
 
-Checked 2026-12-03 against WPILib's yearly changelogs and its removed-features page:
-[New for 2024](https://docs.wpilib.org/en/2024/docs/yearly-overview/yearly-changelog.html),
-[New for 2025](https://docs.wpilib.org/en/2025/docs/yearly-overview/yearly-changelog.html),
-[New for 2027](https://docs.wpilib.org/en/latest/docs/yearly-overview/yearly-changelog.html),
-[Removed features](https://docs.wpilib.org/en/latest/docs/yearly-overview/removed-features.html),
-and the [Java deprecated list](https://github.wpilib.org/allwpilib/docs/release/java/deprecated-list.html).
+Checked 2026-12-03 against WPILib's yearly changelogs
+([2024](https://docs.wpilib.org/en/2024/docs/yearly-overview/yearly-changelog.html),
+[2025](https://docs.wpilib.org/en/2025/docs/yearly-overview/yearly-changelog.html),
+[2027](https://docs.wpilib.org/en/latest/docs/yearly-overview/yearly-changelog.html)), the
+[removed features](https://docs.wpilib.org/en/latest/docs/yearly-overview/removed-features.html)
+page, and the `allwpilib` source at the `v2022.4.1`, `v2023.1.1` and `v2020.1.2` tags (the 2023
+changelog page no longer exists).
 
-- Confirmed: `CommandBase` merged into `Command` in 2024 and removed in 2025; the `Gyro` interface
-  removed in 2025; the PID, ProfiledPID and TrapezoidProfile commands and subsystems and
-  `RamseteController` deprecated in 2025; those, `RamseteCommand`, `MecanumControllerCommand`,
-  `SwerveControllerCommand` and `MotorControllerGroup` removed in 2027.
-- Not confirmed from a primary source in this check: the years for the old `Trigger`/`Button`
-  binding methods, `PerpetualCommand`, `withInterrupt` and `CommandGroupBase` (deprecated 2023,
-  removed 2024), and whether `RamseteCommand` was itself marked deprecated before 2027 (listed
-  with no deprecation year, so it is reported only from 2027).
+- 2020: the old command framework moved to a separate legacy library; it is gone from `v2023.1.1`.
+- 2023: the `Button` binding methods, the old `Trigger` methods, `PerpetualCommand`,
+  `perpetually()`, `withInterrupt()` and `CommandGroupBase` are marked `@Deprecated` in
+  `v2023.1.1` (not in `v2022.4.1`); the 2024 changelog lists them under "Removed various deprecated
+  command classes and functions".
+- 2024: deprecated `Gyro`/`Accelerometer` interfaces and `MotorControllerGroup`; merged
+  `CommandBase` into `Command`.
+- 2025: removed `CommandBase` and the `Gyro` interface; deprecated the PID, ProfiledPID and
+  TrapezoidProfile commands and subsystems and `RamseteController`.
+- 2027: moved to `org.wpilib`; removed `MotorControllerGroup`, `RamseteController`,
+  `RamseteCommand`, `MecanumControllerCommand`, `SwerveControllerCommand` and the control commands
+  and subsystems. `RamseteCommand` has no deprecation year here because the 2025 changelog does
+  not list it.

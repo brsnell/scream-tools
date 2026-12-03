@@ -9,7 +9,7 @@ import org.littletonrobotics.junction.networktables.LoggedDashboardNumber;
 // Code copied from an old season: these APIs are gone or deprecated in 2026.
 public class OldHopper {
   private final CANSparkMax motor = new CANSparkMax(CanIds.HOPPER, MotorType.kBrushless); // planted: API-DEPRECATED (removed)
-  private final LoggedDashboardNumber speed = new LoggedDashboardNumber("Hopper/Speed"); // planted: API-DEPRECATED (deprecated)
+  private final LoggedDashboardNumber speed = new LoggedDashboardNumber("Hopper/Speed"); // planted: API-DEPRECATED (removed)
 
   public OldHopper() {
     motor.restoreFactoryDefaults(); // planted: API-DEPRECATED (removed)
