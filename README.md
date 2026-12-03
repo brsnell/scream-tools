@@ -97,6 +97,9 @@ AI runs the review. The AI then confirms each one in the code before reporting i
 | `LOOP-PRINT` | `System.out.println` and friends every loop (medium confidence when inside an `if`, which may only print on a change) |
 | `CAN-DUP` | Two devices of the same kind with the same CAN ID on the same bus. Alternatives that never exist together are skipped: implementations of the same IO interface (real and sim), or classes created in different branches of a `switch` on the robot type |
 | `BIND-DUP` | The same button bound the same way twice |
+| `CMD-NO-REQUIREMENT` | A command that drives a subsystem without requiring it: `Commands.run(...)` or `new RunCommand(...)` without the subsystem, or a `Command` class missing `addRequirements` |
+| `CMD-NEVER-ENDS` | A command bound with `onTrue` that never ends (`run(...)`, no `isFinished()`, `isFinished()` returning `false`), followed through the methods that build it |
+| `MOTOR-NO-CURRENT-LIMIT` | A class whose motor controllers get no current limit, there or in the config and constants it applies. Generated swerve code and simulation classes are skipped |
 | `SWALLOWED-EXCEPTION` | Empty `catch` blocks |
 | `MERGE-MARKER` | Leftover `<<<<<<<` merge-conflict markers, including in PathPlanner files |
 | `VENDOR-MISMATCH` | Vendordeps from a different season than GradleRIO |

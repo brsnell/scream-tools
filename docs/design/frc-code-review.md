@@ -460,7 +460,8 @@ README gets a section for the new skill with install steps for Claude Code, Code
 2. `FrcReview.java` with the high-confidence rules: `LOOP-BLOCK`, `LOOP-CONFIG`, `LOOP-PRINT`,
    `BIND-DUP`, `MERGE-MARKER`, `SWALLOWED-EXCEPTION`, `VENDOR-MISMATCH`, `CAN-DUP`, with fixtures.
 3. `SKILL.md` with both modes, using the scan.
-4. Remaining rules and the season reference files.
+4. Remaining rules and the season reference files. Done so far: `CMD-NO-REQUIREMENT`,
+   `CMD-NEVER-ENDS`, `MOTOR-NO-CURRENT-LIMIT`.
 5. Behavior diff (`--base`).
 6. Team rules from `AGENTS.md` / `CLAUDE.md`.
 7. Trial on public team repositories; tune; README; release.

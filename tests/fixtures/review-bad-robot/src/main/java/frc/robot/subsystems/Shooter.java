@@ -10,7 +10,7 @@ import frc.robot.Constants;
 import frc.robot.Constants.CanIds;
 
 public class Shooter extends SubsystemBase {
-  private final TalonFX leader = new TalonFX(CanIds.SHOOTER_LEADER);
+  private final TalonFX leader = new TalonFX(CanIds.SHOOTER_LEADER); // planted: MOTOR-NO-CURRENT-LIMIT
   private final TalonFX follower = new TalonFX(CanIds.SHOOTER_FOLLOWER);
   private final CANcoder encoder = new CANcoder(CanIds.SHOOTER_ENCODER);
   private final TalonFX feeder = new TalonFX(CanIds.FEEDER, new CANBus(Constants.CANIVORE));
@@ -24,6 +24,18 @@ public class Shooter extends SubsystemBase {
 
   public Command spin() {
     return runOnce(() -> leader.set(0.8));
+  }
+
+  public void setSpeed(double speed) {
+    leader.set(speed);
+  }
+
+  public void resetEncoder() {
+    encoder.setPosition(0);
+  }
+
+  public boolean isReady() {
+    return leader.getVelocity().getValueAsDouble() > 50;
   }
 
   public Command stop() {

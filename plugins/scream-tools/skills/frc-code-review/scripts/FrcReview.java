@@ -37,7 +37,7 @@ import javax.tools.*;
 
 public class FrcReview extends RobotModel {
 
-  static final String VERSION = "1.0.0";
+  static final String VERSION = "1.1.0";
 
   // ---------------------------------------------------------------------------------------------
   // Rules
@@ -54,6 +54,9 @@ public class FrcReview extends RobotModel {
         new Rule("LOOP-PRINT", "should-fix", "Printing every loop"),
         new Rule("CAN-DUP", "must-fix", "Two devices of the same kind share a CAN ID"),
         new Rule("BIND-DUP", "should-fix", "The same button is bound the same way twice"),
+        new Rule("CMD-NO-REQUIREMENT", "must-fix", "Command drives a subsystem it does not require"),
+        new Rule("CMD-NEVER-ENDS", "should-fix", "Command started by a button never ends"),
+        new Rule("MOTOR-NO-CURRENT-LIMIT", "should-fix", "Motor controller without a current limit"),
         new Rule("SWALLOWED-EXCEPTION", "should-fix", "Empty catch block"),
         new Rule("MERGE-MARKER", "must-fix", "Leftover merge-conflict marker"),
         new Rule("VENDOR-MISMATCH", "should-fix", "Vendordep from a different season")))
@@ -218,6 +221,9 @@ public class FrcReview extends RobotModel {
     checkLoops();
     checkCanIds();
     checkBindings();
+    checkRequirements();
+    checkNeverEnds();
+    checkCurrentLimits();
     checkEmptyCatch();
     checkMergeMarkers();
     checkVendordeps();
@@ -991,6 +997,553 @@ public class FrcReview extends RobotModel {
         for (Map<String, Object> b : same.subList(1, same.size()))
           f.related.add(related(String.valueOf(b.get("file")), (Integer) b.get("line"),
               "same button, runs " + b.get("command")));
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Shared helpers for the command and motor rules
+  // ---------------------------------------------------------------------------------------------
+
+  /** The type of a name: a parameter or local variable declared in scope, else a field. */
+  TypeInfo typeOfName(TypeInfo t, Tree scope, String name) {
+    if (name == null) return null;
+    if (name.equals("this")) return t;
+    if (scope != null) {
+      TypeInfo[] found = {null};
+      scope.accept(new TreeScanner<Void, Void>() {
+        @Override public Void visitVariable(VariableTree vt, Void v) {
+          if (found[0] == null && vt.getName().contentEquals(name) && vt.getType() != null) {
+            List<String> n = typeNames(vt.getType());
+            if (!n.isEmpty()) found[0] = resolve(n.get(0), t);
+          }
+          return super.visitVariable(vt, v);
+        }
+        @Override public Void visitClass(ClassTree node, Void v) { return null; }
+      }, null);
+      if (found[0] != null) return found[0];
+    }
+    return fieldType(t, name);
+  }
+
+  /** The type an expression such as `shooter`, `this.shooter` or `this` refers to, or null. */
+  TypeInfo exprType(TypeInfo t, Tree scope, ExpressionTree e) {
+    if (e instanceof ParenthesizedTree p) return exprType(t, scope, p.getExpression());
+    if (e instanceof IdentifierTree id) return typeOfName(t, scope, id.getName().toString());
+    if (e instanceof MemberSelectTree ms && ms.getExpression() instanceof IdentifierTree id
+        && id.getName().contentEquals("this"))
+      return fieldType(t, ms.getIdentifier().toString());
+    return null;
+  }
+
+  boolean projectSubsystem(TypeInfo t) {
+    return t != null && t.project && isSubsystem(t);
+  }
+
+  /** Method names that read or reset state rather than drive the mechanism. */
+  static final Pattern NOT_ACTUATING = Pattern.compile(
+      "(get|is|has|can|should|at|reset|zero|log|record|print|publish|seed|register|update|refresh"
+          + "|add|clear|display|report|calculate|to)([A-Z_].*)?");
+
+  /** True when `name` is a project method of the subsystem (or its supertypes) that returns void. */
+  boolean actuates(TypeInfo sub, String name) {
+    if (NOT_ACTUATING.matcher(name).matches()) return false;
+    List<TypeInfo> chain = new ArrayList<>();
+    chain.add(sub);
+    chain.addAll(parsedSupertypes(sub, new HashSet<>()));
+    for (TypeInfo c : chain)
+      for (MethodInfo m : c.methods)
+        if (m.name.equals(name) && !m.isConstructor && "void".equals(m.returnType)) return true;
+    return false;
+  }
+
+  /** True when the class's first library superclass is Command or CommandBase (not a group or PIDCommand). */
+  boolean plainCommand(TypeInfo t) {
+    TypeInfo c = t;
+    for (int i = 0; i < 10 && c != null; i++) {
+      if (c.extendsNames.isEmpty()) return false;
+      String sup = c.extendsNames.get(0);
+      TypeInfo next = resolveNoSuper(sup, c);
+      if (next == null || !next.project) {
+        String q = qualify(sup, c);
+        String simple = simpleOf(q);
+        return (simple.equals("Command") || simple.equals("CommandBase"))
+            && (isWpilibCommandPkg(q) || !q.contains("."));
+      }
+      c = next;
+    }
+    return false;
+  }
+
+  boolean usesCommandsV3(TypeInfo t) {
+    for (TypeInfo o = t; o != null; o = o.outer) {
+      for (String i : o.singleImports) if (i.startsWith("org.wpilib.command3")) return true;
+      for (String i : o.starImports) if (i.startsWith("org.wpilib.command3")) return true;
+    }
+    return false;
+  }
+
+  static boolean isAbstract(TypeInfo t) {
+    return t.tree.getModifiers().getFlags().contains(Modifier.ABSTRACT);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // CMD-NO-REQUIREMENT
+  // ---------------------------------------------------------------------------------------------
+
+  /** Inline command factories and constructors: how many leading arguments are the code to run. */
+  static final Map<String, Integer> INLINE_COMMANDS = Map.of(
+      "run", 1, "runOnce", 1, "runEnd", 2, "startEnd", 2, "RunCommand", 1, "InstantCommand", 1,
+      "StartEndCommand", 2, "FunctionalCommand", 4);
+
+  record Use(TypeInfo subsystem, String call, int line) {}
+
+  /** Calls in `body` that drive a project subsystem: shooter.setSpeed(...), shooter::stop, or setSpeed(...) inside one. */
+  List<Use> drives(TypeInfo t, Tree scope, Tree body) {
+    List<Use> out = new ArrayList<>();
+    if (body == null) return out;
+    body.accept(new TreeScanner<Void, Void>() {
+      @Override public Void visitMethodInvocation(MethodInvocationTree mi, Void v) {
+        String name = methodName(mi);
+        TypeInfo recv = null;
+        String recvText = null;
+        if (mi.getMethodSelect() instanceof MemberSelectTree ms) {
+          recv = exprType(t, scope, ms.getExpression());
+          recvText = ms.getExpression().toString();
+        } else if (mi.getMethodSelect() instanceof IdentifierTree) {
+          recv = t;
+          recvText = null;
+        }
+        if (projectSubsystem(recv) && actuates(recv, name))
+          out.add(new Use(recv, (recvText == null ? "" : recvText + ".") + name + "(...)",
+              line(t.cu, mi)));
+        return super.visitMethodInvocation(mi, v);
+      }
+      @Override public Void visitMemberReference(MemberReferenceTree mr, Void v) {
+        TypeInfo recv = exprType(t, scope, mr.getQualifierExpression());
+        String name = mr.getName().toString();
+        if (projectSubsystem(recv) && actuates(recv, name))
+          out.add(new Use(recv, mr.toString(), line(t.cu, mr)));
+        return super.visitMemberReference(mr, v);
+      }
+      @Override public Void visitClass(ClassTree node, Void v) { return null; }
+    }, null);
+    return out;
+  }
+
+  /** True when `req` covers subsystem `s` (the same class, or one is a supertype of the other). */
+  boolean covers(Collection<TypeInfo> req, TypeInfo s) {
+    for (TypeInfo r : req) {
+      if (r == s) return true;
+      if (parsedSupertypes(s, new HashSet<>()).contains(r) || parsedSupertypes(r, new HashSet<>()).contains(s))
+        return true;
+    }
+    return false;
+  }
+
+  /** Types listed as requirements; null if any of them cannot be worked out. */
+  List<TypeInfo> requirementTypes(TypeInfo t, Tree scope, List<? extends ExpressionTree> args) {
+    List<TypeInfo> out = new ArrayList<>();
+    for (ExpressionTree a : args) {
+      TypeInfo r = exprType(t, scope, a);
+      if (r == null) return null;
+      out.add(r);
+    }
+    return out;
+  }
+
+  /** Inline commands missing a requirement, grouped by class, method and subsystem before reporting. */
+  final Map<String, List<Object[]>> inlineMissing = new LinkedHashMap<>();
+
+  void checkRequirements() {
+    for (TypeInfo t : types.values().stream().filter(x -> x.project)
+        .sorted(Comparator.comparing(x -> x.fqn)).toList()) {
+      if (usesCommandsV3(t)) continue;
+      if (isCommandClass(t) && plainCommand(t) && !isAbstract(t) && t.kind.equals("class"))
+        checkCommandClassRequirements(t);
+      for (Tree member : t.tree.getMembers()) {
+        if (member instanceof ClassTree) continue;
+        member.accept(new TreeScanner<Void, Void>() {
+          @Override public Void visitMethodInvocation(MethodInvocationTree mi, Void v) {
+            String name = methodName(mi);
+            if (INLINE_COMMANDS.containsKey(name) && inlineCommandsCall(t, mi))
+              checkInline(t, member, name, mi.getArguments(), mi);
+            return super.visitMethodInvocation(mi, v);
+          }
+          @Override public Void visitNewClass(NewClassTree nc, Void v) {
+            String name = simpleOf(nc.getIdentifier().toString().replaceAll("<.*>", ""));
+            if (INLINE_COMMANDS.containsKey(name) && Character.isUpperCase(name.charAt(0))
+                && nc.getClassBody() == null)
+              checkInline(t, member, name, nc.getArguments(), nc);
+            return super.visitNewClass(nc, v);
+          }
+        }, null);
+      }
+    }
+    reportInline();
+  }
+
+  /** One finding per class, method and subsystem, so a method with five such commands reads as one problem. */
+  void reportInline() {
+    for (List<Object[]> group : inlineMissing.values()) {
+      TypeInfo t = (TypeInfo) group.get(0)[0];
+      String name = (String) group.get(0)[1];
+      Use first = (Use) group.get(0)[2];
+      int line = (Integer) group.get(0)[3];
+      String symbol = (String) group.get(0)[4];
+      String sub = first.subsystem().simple;
+      boolean inSubsystem = first.subsystem() == t;
+      String field = Character.toLowerCase(sub.charAt(0)) + sub.substring(1);
+      String how = inSubsystem
+          ? "use the subsystem's own " + name + "(...) (without Commands.) or pass this as the last argument"
+          : Character.isUpperCase(name.charAt(0)) ? "pass the subsystem as the last argument"
+          : "use " + field + "." + name + "(...) or pass the subsystem as the last argument";
+      String count = group.size() == 1 ? name + "(...) drives "
+          : group.size() + (inSubsystem ? " Commands factories in this class drive " : " inline commands here drive ");
+      Finding f = add("CMD-NO-REQUIREMENT", "medium", t.file, line, symbol,
+          count + sub + " (" + first.call() + ") without requiring it. The scheduler then lets"
+              + " another command drive the same motors at the same time, and the two fight; a new "
+              + sub + " command will not interrupt this one. To fix, " + how + ".",
+          lineText(t.cu, line));
+      if (f != null)
+        for (Object[] g : group.subList(1, group.size()))
+          f.related.add(related(t.file, (Integer) g[3], "also drives " + sub + " without requiring it"));
+    }
+  }
+
+  /** Commands.run(...) or a static-imported run(...): not a subsystem's own run(...), which requires it. */
+  boolean inlineCommandsCall(TypeInfo t, MethodInvocationTree mi) {
+    ExpressionTree sel = mi.getMethodSelect();
+    if (sel instanceof MemberSelectTree ms) {
+      String recv = ms.getExpression().toString();
+      return recv.equals("Commands") || recv.endsWith(".Commands");
+    }
+    if (sel instanceof IdentifierTree id) {
+      if (isSubsystem(t) || isCommandClass(t)) return false;
+      String n = id.getName().toString();
+      for (TypeInfo o = t; o != null; o = o.outer)
+        for (MethodInfo m : o.methods) if (m.name.equals(n)) return false;
+      for (String imp : t.singleImports) if (imp.endsWith("Commands." + n)) return true;
+      for (String imp : t.starImports) if (imp.endsWith("Commands")) return true;
+    }
+    return false;
+  }
+
+  void checkInline(TypeInfo t, Tree scope, String name, List<? extends ExpressionTree> args, Tree site) {
+    int code = INLINE_COMMANDS.get(name);
+    if (args.size() < code) return;
+    List<TypeInfo> req = requirementTypes(t, scope, args.subList(code, args.size()));
+    if (req == null) return;
+    List<Use> uses = new ArrayList<>();
+    for (ExpressionTree a : args.subList(0, code)) {
+      if (a instanceof LambdaExpressionTree lt) uses.addAll(drives(t, scope, lt.getBody()));
+      else if (a instanceof MemberReferenceTree) uses.addAll(drives(t, scope, a));
+    }
+    Map<TypeInfo, Use> missing = new LinkedHashMap<>();
+    for (Use u : uses) if (!covers(req, u.subsystem())) missing.putIfAbsent(u.subsystem(), u);
+    int line = line(t.cu, site);
+    String symbol = enclosing(t, site);
+    for (Use u : missing.values())
+      inlineMissing.computeIfAbsent(t.fqn + "|" + (u.subsystem() == t ? "" : symbol) + "|"
+          + u.subsystem().fqn, k -> new ArrayList<>())
+          .add(new Object[] {t, name, u, line, symbol});
+  }
+
+  void checkCommandClassRequirements(TypeInfo t) {
+    List<TypeInfo> chain = new ArrayList<>();
+    chain.add(t);
+    for (TypeInfo s : parsedSupertypes(t, new HashSet<>())) if (s.project) chain.add(s);
+    List<TypeInfo> req = new ArrayList<>();
+    boolean[] unknown = {false};
+    for (TypeInfo c : chain) {
+      for (MethodInfo m : c.methods) {
+        if (m.tree.getBody() == null) continue;
+        m.tree.getBody().accept(new TreeScanner<Void, Void>() {
+          @Override public Void visitMethodInvocation(MethodInvocationTree mi, Void v) {
+            String n = methodName(mi);
+            boolean superCall = mi.getMethodSelect() instanceof IdentifierTree id
+                && id.getName().contentEquals("super");
+            if (n.equals("addRequirements") || (superCall && c == t)) {
+              for (ExpressionTree a : mi.getArguments()) {
+                TypeInfo r = exprType(c, m.tree, a);
+                if (r != null && projectSubsystem(r)) req.add(r);
+                else if (n.equals("addRequirements")) unknown[0] = true;
+              }
+            }
+            return super.visitMethodInvocation(mi, v);
+          }
+        }, null);
+      }
+    }
+    if (unknown[0]) return;
+    Map<TypeInfo, Use> missing = new LinkedHashMap<>();
+    for (MethodInfo m : t.methods) {
+      if (m.isConstructor || m.tree.getBody() == null) continue;
+      for (Use u : drives(t, m.tree, m.tree.getBody()))
+        if (u.subsystem() != t && !covers(req, u.subsystem())) missing.putIfAbsent(u.subsystem(), u);
+    }
+    if (missing.isEmpty()) return;
+    Use first = missing.values().iterator().next();
+    String subs = missing.keySet().stream().map(s -> s.simple).collect(Collectors.joining(" and "));
+    String field = first.call().contains(".") ? first.call().substring(0, first.call().indexOf('.')) : "the subsystem";
+    Finding f = add("CMD-NO-REQUIREMENT", "medium", t.file, t.line, t.simple,
+        t.simple + " drives " + subs + " (" + first.call() + ") but never requires it. The"
+            + " scheduler then lets another command drive the same motors at the same time, and this"
+            + " command is not interrupted when a new " + first.subsystem().simple + " command starts."
+            + " Call addRequirements(" + field + ") in the constructor.",
+        lineText(t.cu, t.line));
+    if (f != null)
+      for (Use u : missing.values()) f.related.add(related(t.file, u.line(), "drives " + u.subsystem().simple));
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // CMD-NEVER-ENDS
+  // ---------------------------------------------------------------------------------------------
+
+  /** Bindings that start a command and never cancel it. */
+  static final Set<String> START_ONLY_BINDINGS = Set.of("onTrue", "onFalse", "onChange",
+      "whenPressed", "whenReleased", "whenActive");
+  /** Decorators and groups that end the command they wrap. */
+  static final Set<String> ENDING_CALLS = Set.of("until", "withTimeout", "onlyWhile", "raceWith",
+      "withDeadline", "deadlineFor", "deadlineWith", "race", "deadline", "RaceCommandGroup",
+      "ParallelRaceGroup", "ParallelDeadlineGroup");
+  /** Decorators whose result ends when what they wrap ends. */
+  static final Set<String> PASS_THROUGH = Set.of("withName", "ignoringDisable", "withInterruptBehavior",
+      "asProxy", "finallyDo", "handleInterrupt", "beforeStarting", "unless", "onlyIf", "andThen",
+      "alongWith", "sequence", "parallel");
+  /** Factories that build a command that never ends. */
+  static final Set<String> ENDLESS_FACTORIES = Set.of("run", "runEnd", "startEnd", "idle",
+      "startRun");
+
+  /** Set by endless(): the endless command requires no subsystem, so nothing can interrupt it. */
+  boolean endlessUnrequired;
+
+  /** True for Commands.run(...) or new RunCommand(...) given no subsystem to require. */
+  static boolean noRequirementArgs(String name, List<? extends ExpressionTree> args) {
+    Integer code = INLINE_COMMANDS.get(name);
+    if (code == null && name.equals("idle")) return args.isEmpty();
+    return code != null && args.size() == code;
+  }
+
+  /** Why the command an expression builds never ends, or null if it ends (or it cannot tell). */
+  String endless(TypeInfo t, Tree scope, ExpressionTree e, int depth) {
+    if (e == null || depth > 4) return null;
+    if (e instanceof ParenthesizedTree p) return endless(t, scope, p.getExpression(), depth);
+    if (e instanceof MethodInvocationTree mi) {
+      String name = methodName(mi);
+      ExpressionTree recv = mi.getMethodSelect() instanceof MemberSelectTree ms ? ms.getExpression() : null;
+      if (ENDING_CALLS.contains(name)) return null;
+      if (name.equals("repeatedly")) return "repeatedly() restarts it forever";
+      if (PASS_THROUGH.contains(name)) {
+        String r = recv == null || recv.toString().endsWith("Commands") ? null : endless(t, scope, recv, depth);
+        if (r != null) return r;
+        if (Set.of("andThen", "alongWith", "sequence", "parallel").contains(name))
+          for (ExpressionTree a : mi.getArguments()) {
+            String ra = endless(t, scope, a, depth);
+            if (ra != null) return ra;
+          }
+        return null;
+      }
+      if (ENDLESS_FACTORIES.contains(name)) {
+        boolean factory = recv == null ? isSubsystem(t) || inlineCommandsCall(t, mi)
+            : recv.toString().endsWith("Commands") || projectSubsystem(exprType(t, scope, recv));
+        if (factory) {
+          boolean inline = recv == null ? !isSubsystem(t) : recv.toString().endsWith("Commands");
+          if (inline && noRequirementArgs(name, mi.getArguments())) endlessUnrequired = true;
+          return (recv == null ? "" : recv + ".") + name + "(...) never ends by itself";
+        }
+      }
+      // A project method that returns a command: look at what it returns.
+      TypeInfo owner = recv == null ? t : exprType(t, scope, recv);
+      if (owner == null && recv != null) owner = receiverType(t, recv);
+      if (owner == null || !owner.project) return null;
+      List<MethodInfo> ms = new ArrayList<>(methodsNamed(owner, name));
+      for (TypeInfo s : parsedSupertypes(owner, new HashSet<>())) ms.addAll(methodsNamed(s, name));
+      MethodInfo m = ms.stream().filter(x -> x.tree.getBody() != null
+          && x.tree.getParameters().size() == mi.getArguments().size()).findFirst().orElse(null);
+      if (m == null) return null;
+      TypeInfo mOwner = owner;
+      for (TypeInfo c : types.values()) if (c.methods.contains(m)) mOwner = c;
+      List<ExpressionTree> returns = new ArrayList<>();
+      m.tree.getBody().accept(new TreeScanner<Void, Void>() {
+        @Override public Void visitReturn(ReturnTree r, Void v) {
+          if (r.getExpression() != null) returns.add(r.getExpression());
+          return null;
+        }
+        @Override public Void visitLambdaExpression(LambdaExpressionTree l, Void v) { return null; }
+        @Override public Void visitClass(ClassTree c, Void v) { return null; }
+      }, null);
+      if (returns.isEmpty()) return null;
+      String why = null;
+      for (ExpressionTree r : returns) {
+        String w = endless(mOwner, m.tree, r, depth + 1);
+        if (w == null) return null;
+        if (why == null) why = w;
+      }
+      return why + " (returned by " + mOwner.simple + "." + name + "())";
+    }
+    if (e instanceof NewClassTree nc) {
+      if (nc.getClassBody() != null) return null;
+      String name = simpleOf(nc.getIdentifier().toString().replaceAll("<.*>", ""));
+      if (name.equals("RunCommand") || name.equals("StartEndCommand")) {
+        if (noRequirementArgs(name, nc.getArguments())) endlessUnrequired = true;
+        return "new " + name + "(...) never ends by itself";
+      }
+      if (ENDING_CALLS.contains(name)) return null;
+      TypeInfo c = resolve(nc.getIdentifier().toString().replaceAll("<.*>", ""), t);
+      if (c == null || !c.project || !isCommandClass(c) || !plainCommand(c)) return null;
+      MethodInfo fin = null;
+      List<TypeInfo> chain = new ArrayList<>();
+      chain.add(c);
+      for (TypeInfo s : parsedSupertypes(c, new HashSet<>())) if (s.project) chain.add(s);
+      for (TypeInfo x : chain)
+        for (MethodInfo m : x.methods)
+          if (fin == null && m.name.equals("isFinished") && m.paramTypeNames.isEmpty()) fin = m;
+      if (fin == null) return c.simple + " has no isFinished(), so it never ends";
+      if (fin.tree.getBody() != null) {
+        List<? extends StatementTree> st = fin.tree.getBody().getStatements();
+        if (st.size() == 1 && st.get(0) instanceof ReturnTree r && r.getExpression() != null
+            && r.getExpression().toString().equals("false"))
+          return c.simple + ".isFinished() always returns false";
+      }
+      return null;
+    }
+    if (e instanceof IdentifierTree id) {
+      FieldInfo f = findField(t, id.getName().toString());
+      if (f != null && f.init != null) return endless(t, null, f.init, depth + 1);
+    }
+    return null;
+  }
+
+  void checkNeverEnds() {
+    for (TypeInfo t : types.values().stream().filter(x -> x.project)
+        .sorted(Comparator.comparing(x -> x.fqn)).toList()) {
+      if (usesCommandsV3(t)) continue;
+      for (Tree member : t.tree.getMembers()) {
+        if (member instanceof ClassTree) continue;
+        member.accept(new TreeScanner<Void, Void>() {
+          @Override public Void visitMethodInvocation(MethodInvocationTree mi, Void v) {
+            String name = methodName(mi);
+            if (START_ONLY_BINDINGS.contains(name) && mi.getArguments().size() == 1
+                && mi.getMethodSelect() instanceof MemberSelectTree) {
+              endlessUnrequired = false;
+              String why = endless(t, member, mi.getArguments().get(0), 0);
+              if (why != null) {
+                int line = line(t.cu, mi);
+                String rest = endlessUnrequired
+                    ? " It requires no subsystem, so no other command can interrupt it: it runs for the"
+                        + " rest of the match (until the robot is disabled). End it with until(...) or"
+                        + " withTimeout(...), use runOnce(...) if it should happen once, or use"
+                        + " whileTrue(...) if it should run only while the button is held."
+                    : " It keeps running for the rest of the match unless another command that needs the"
+                        + " same subsystem interrupts it, and meanwhile that subsystem's default command"
+                        + " (for example driving with the joysticks) does not run. If it should run only while the button is held,"
+                        + " use whileTrue(...); otherwise end it with until(...) or withTimeout(...)."
+                        + " Holding a setpoint until the next command on purpose is fine: then say so in"
+                        + " a comment.";
+                add("CMD-NEVER-ENDS", endlessUnrequired ? "high" : "medium", t.file, line,
+                    enclosing(t, mi),
+                    "This binding starts the command with " + name + "(...), and nothing ends it: "
+                        + why + "." + rest,
+                    lineText(t.cu, line));
+              }
+            }
+            return super.visitMethodInvocation(mi, v);
+          }
+        }, null);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // MOTOR-NO-CURRENT-LIMIT
+  // ---------------------------------------------------------------------------------------------
+
+  /** Motor controllers that support a current limit (Victor SPX does not). */
+  static final Set<String> LIMITABLE_MOTORS = Set.of("TalonFX", "TalonFXS", "TalonSRX", "WPI_TalonFX",
+      "WPI_TalonSRX", "SparkMax", "SparkFlex", "CANSparkMax", "CANSparkFlex");
+  static final Pattern CURRENT_LIMIT = Pattern.compile("(?i)current_?limit");
+
+  /** Source text of a type without its nested classes. */
+  String ownText(TypeInfo t) {
+    StringBuilder b = new StringBuilder();
+    for (Tree m : t.tree.getMembers()) if (!(m instanceof ClassTree)) b.append(text(t.cu, m)).append('\n');
+    return b.toString();
+  }
+
+  /**
+   * True when this class (or its outer classes and supertypes) sets a current limit, or uses a
+   * constants or config class that does: for Configs.Shooter.CONFIG that is the Configs.Shooter class.
+   */
+  boolean setsCurrentLimit(TypeInfo t) {
+    List<TypeInfo> look = new ArrayList<>();
+    look.add(t);
+    for (TypeInfo o = t.outer; o != null; o = o.outer) look.add(o);
+    look.addAll(parsedSupertypes(t, new HashSet<>()));
+    Set<TypeInfo> used = new LinkedHashSet<>();
+    for (Tree member : t.tree.getMembers()) {
+      if (member instanceof ClassTree) continue;
+      member.accept(new TreeScanner<Void, Void>() {
+        @Override public Void visitMemberSelect(MemberSelectTree ms, Void v) {
+          List<String> parts = new ArrayList<>(List.of(ms.toString().split("\\.")));
+          if (!parts.isEmpty() && parts.get(0).matches("[A-Z]\\w*")) {
+            TypeInfo x = resolve(parts.get(0), t);
+            int i = 1;
+            for (; x != null && i < parts.size(); i++) {
+              TypeInfo nested = types.get(x.fqn + "." + parts.get(i));
+              if (nested == null) break;
+              x = nested;
+            }
+            // Count a constants class only through a configuration object or method it provides,
+            // not because the same class sets a limit for some other motor.
+            if (x != null && x.project && i < parts.size()) {
+              String member = parts.get(i);
+              FieldInfo fi = x.fields.get(member);
+              if (fi != null && fi.typeText != null && fi.typeText.matches("(?s).*Config.*")) used.add(x);
+              else if (fi == null && !methodsNamed(x, member).isEmpty()) used.add(x);
+            }
+          }
+          return null; // the whole chain was handled here
+        }
+      }, null);
+    }
+    look.addAll(used);
+    for (TypeInfo x : look)
+      if (CURRENT_LIMIT.matcher(ownText(x)).find()) return true;
+    return false;
+  }
+
+  void checkCurrentLimits() {
+    for (TypeInfo t : types.values().stream().filter(x -> x.project)
+        .sorted(Comparator.comparing(x -> x.fqn)).toList()) {
+      if (t.simple.equals("TunerConstants") || t.simple.matches(".*Sim(ulation|ulated)?(IO)?")
+          || allSupertypes(t).stream().anyMatch(s -> s.contains("SwerveDrivetrain") || s.contains("SwerveModule")))
+        continue; // generated swerve code configures its own limits; simulation needs none
+      List<Tree> motors = new ArrayList<>();
+      for (Tree member : t.tree.getMembers()) {
+        if (member instanceof ClassTree) continue;
+        member.accept(new TreeScanner<Void, Void>() {
+          @Override public Void visitNewClass(NewClassTree nc, Void v) {
+            String type = simpleOf(nc.getIdentifier().toString().replaceAll("<.*>", ""));
+            if (LIMITABLE_MOTORS.contains(type)) motors.add(nc);
+            return super.visitNewClass(nc, v);
+          }
+        }, null);
+      }
+      if (motors.isEmpty() || setsCurrentLimit(t)) continue;
+      int line = line(t.cu, motors.get(0));
+      String count = motors.size() == 1 ? "The motor controller" : "None of the " + motors.size() + " motor controllers";
+      Finding f = add("MOTOR-NO-CURRENT-LIMIT", "medium", t.file, line, enclosing(t, motors.get(0)),
+          count + " in " + t.simple + (motors.size() == 1 ? " has no" : " has a")
+              + " current limit set here or in the constants and config classes it uses, so it runs"
+              + " on the controller's factory default, which is not chosen for this mechanism. A"
+              + " stalled or jammed mechanism then draws far more current than it needs: it can"
+              + " brown out the robot, trip a breaker, or overheat the motor. Set a supply limit (and"
+              + " a stator limit on Talon FX) in the motor's configuration. If the limit is set"
+              + " somewhere the scan cannot see, ignore this.",
+          lineText(t.cu, line));
+      if (f != null)
+        for (Tree m : motors.subList(1, motors.size()))
+          f.related.add(related(t.file, line(t.cu, m), "another motor controller without a limit"));
     }
   }
 
