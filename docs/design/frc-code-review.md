@@ -461,7 +461,7 @@ README gets a section for the new skill with install steps for Claude Code, Code
    `BIND-DUP`, `MERGE-MARKER`, `SWALLOWED-EXCEPTION`, `VENDOR-MISMATCH`, `CAN-DUP`, with fixtures.
 3. `SKILL.md` with both modes, using the scan.
 4. Remaining rules and the season reference files. Done so far: `CMD-NO-REQUIREMENT`,
-   `CMD-NEVER-ENDS`, `MOTOR-NO-CURRENT-LIMIT`, `LOOP-ALLOC`, `MOTOR-SET-IN-PERIODIC`, `FLOAT-EQ`.
+   `CMD-NEVER-ENDS`, `MOTOR-NO-CURRENT-LIMIT`, `LOOP-ALLOC`, `MOTOR-SET-IN-PERIODIC`, `FLOAT-EQ`, `CMD-NO-STOP`, `MECH-UNUSED`, `CONST-MAGIC`.
    Tuning from public team code: `LOOP-ALLOC` leaves out small value objects (`Translation2d`,
    `Pose2d`), which are normal in WPILib code; `FLOAT-EQ` reports only readings and calculations,
    not change checks or config values; findings in a vendored `LimelightHelpers.java` are dropped.
