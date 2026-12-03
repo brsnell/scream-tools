@@ -9,6 +9,9 @@ fixtures="$repo/tests/fixtures"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# Every skill must stay usable in Claude Code, Codex and Grok (rules in AGENTS.md).
+"$repo/tests/check-skills.sh"
+
 pass=0
 fail=0
 check() { # description, file, fixed string expected in it
