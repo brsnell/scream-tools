@@ -22,6 +22,8 @@ import com.sun.source.util.TreeScanner;
 import com.sun.source.util.Trees;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
@@ -37,7 +39,7 @@ import javax.tools.*;
 
 public class FrcReview extends RobotModel {
 
-  static final String VERSION = "1.4.0";
+  static final String VERSION = "1.5.0";
 
   // ---------------------------------------------------------------------------------------------
   // Rules
@@ -133,12 +135,14 @@ public class FrcReview extends RobotModel {
     Path project = Paths.get(".");
     Path out = null;
     String ref = null;
+    String base = null;
     List<String> only = new ArrayList<>();
     for (int i = 0; i < args.length; i++) {
       switch (args[i]) {
         case "--project" -> project = Paths.get(args[++i]);
         case "--out" -> out = Paths.get(args[++i]);
         case "--ref" -> ref = args[++i];
+        case "--base" -> base = args[++i];
         case "--references" -> referencesDir = Paths.get(args[++i]).toAbsolutePath().normalize();
         case "--files" -> {
           while (i + 1 < args.length && !args[i + 1].startsWith("--")) only.add(args[++i]);
@@ -149,10 +153,13 @@ public class FrcReview extends RobotModel {
         }
         case "-h", "--help" -> {
           System.out.println(
-              "usage: java FrcReview.java [--project DIR] [--ref REF] [--files F...] [--out FILE]\n"
+              "usage: java FrcReview.java [--project DIR] [--ref REF] [--base REF] [--files F...] [--out FILE]\n"
                   + "  --project  robot project folder (default: current folder)\n"
                   + "  --ref      review this git ref (branch, tag, commit or fetched pull request)\n"
                   + "             instead of the working tree; the checkout is not changed\n"
+                  + "  --base     also report what the robot does differently from this ref\n"
+                  + "             (bindings, default commands, CAN IDs, subsystems, constants,\n"
+                  + "             autos), as behaviorDiff in the JSON\n"
                   + "  --files    report findings only for these files (paths relative to the\n"
                   + "             project); the whole project is still read\n"
                   + "  --out      write the JSON here (default: print it)\n"
@@ -189,14 +196,14 @@ public class FrcReview extends RobotModel {
     int code;
     try {
       FrcReview r = new FrcReview(scanDir);
-      code = r.run(project, ref, only, out);
+      code = r.run(project, ref, base, only, out);
     } finally {
       if (temp != null) deleteTree(temp);
     }
     System.exit(code);
   }
 
-  int run(Path originalProject, String ref, List<String> only, Path out) throws IOException {
+  int run(Path originalProject, String ref, String base, List<String> only, Path out) throws IOException {
     // Java only.
     List<String> otherLanguages = otherLanguages();
     List<Path> files = findSources();
@@ -213,21 +220,14 @@ public class FrcReview extends RobotModel {
     if (!otherLanguages.isEmpty())
       warnings.add("This repository also has " + String.join(" and ", otherLanguages)
           + " code. frc-code-review reviews only the Java code.");
-    if (!parse(files)) return 2;
-
-    TypeInfo root = findRoot(null);
-    Path sourceRoot = root != null ? sourceRootOf(root) : null;
-    if (root == null) {
+    if (ToolProvider.getSystemJavaCompiler() == null) {
+      parse(files); // prints why
+      return 2;
+    }
+    TypeInfo root = prepare(files);
+    if (root == null)
       warnings.add("No robot class (extending TimedRobot or RobotBase) was found; every class under"
           + " src/main/java is treated as robot code.");
-      Path main = projectDir.resolve("src").resolve("main").resolve("java");
-      sourceRoot = Files.isDirectory(main) ? main : projectDir;
-    }
-    for (TypeInfo t : types.values()) {
-      t.project = sourceRoot != null && projectDir.resolve(t.file).startsWith(sourceRoot);
-      t.origin = t.project ? "project" : "library";
-    }
-    for (TypeInfo t : types.values()) t.category = categorize(t, root);
 
     Map<String, Object> settings = teamSettings();
 
@@ -251,6 +251,7 @@ public class FrcReview extends RobotModel {
 
     dropVendored();
     applySettings(settings);
+    Map<String, Object> diff = base == null ? null : behaviorDiff(originalProject, base);
     List<Finding> shown = filter(only);
     shown.sort(Comparator.comparingInt((Finding f) -> SEVERITY_ORDER.indexOf(f.severity))
         .thenComparing(f -> f.file).thenComparingInt(f -> f.line).thenComparing(f -> f.rule));
@@ -259,6 +260,7 @@ public class FrcReview extends RobotModel {
     json.put("tool", "frc-code-review " + VERSION);
     json.put("project", meta(originalProject, ref, root));
     json.put("teamRules", settings);
+    if (diff != null) json.put("behaviorDiff", diff);
     Map<String, Object> summary = new LinkedHashMap<>();
     for (String s : SEVERITY_ORDER)
       summary.put(s, shown.stream().filter(f -> f.severity.equals(s)).count());
@@ -282,7 +284,9 @@ public class FrcReview extends RobotModel {
     }
     System.err.println("frc-code-review " + VERSION + ": " + shown.size() + " finding(s) ("
         + summary.get("must-fix") + " must-fix, " + summary.get("should-fix") + " should-fix), "
-        + warnings.size() + " warning(s)" + (out != null ? "; wrote " + out : ""));
+        + warnings.size() + " warning(s)"
+        + (diff != null ? "; " + ((Map<?, ?>) diff.get("summary")).get("total") + " behavior change(s) since " + base : "")
+        + (out != null ? "; wrote " + out : ""));
     return 0;
   }
 
@@ -830,7 +834,7 @@ public class FrcReview extends RobotModel {
       "CTRE Pigeon", "CTRE CANdle", "CTRE CANrange", "CTRE CANdi");
 
   record CanDevice(String kind, String type, String bus, String id, String file, int line,
-      String symbol, String evidence, TypeInfo owner) {}
+      String symbol, String evidence, TypeInfo owner, String holder) {}
 
   /**
    * True when two classes are alternatives that never run together: one extends the other, or both
@@ -924,14 +928,24 @@ public class FrcReview extends RobotModel {
     return true;
   }
 
-  void checkCanIds() {
+  /** Every CAN device created in project code whose ID reads as a number. unresolved counts the rest. */
+  List<CanDevice> canDevices(int[] unresolved) {
     List<CanDevice> devices = new ArrayList<>();
-    int[] unresolved = {0};
     for (TypeInfo t : types.values().stream().filter(x -> x.project)
         .sorted(Comparator.comparing(x -> x.fqn)).toList()) {
       for (Tree member : t.tree.getMembers()) {
         if (member instanceof ClassTree) continue;
+        Deque<String> holders = new ArrayDeque<>();
         member.accept(new TreeScanner<Void, Void>() {
+          @Override public Void visitVariable(VariableTree vt, Void v) {
+            holders.push(vt.getName().toString());
+            try { return super.visitVariable(vt, v); } finally { holders.pop(); }
+          }
+          @Override public Void visitAssignment(AssignmentTree a, Void v) {
+            String target = a.getVariable().toString().replaceFirst("^this\\.", "");
+            holders.push(target);
+            try { return super.visitAssignment(a, v); } finally { holders.pop(); }
+          }
           @Override public Void visitNewClass(NewClassTree nc, Void v) {
             String type = simpleOf(nc.getIdentifier().toString().replaceAll("<.*>", ""));
             String kind = CAN_KIND.get(type);
@@ -942,8 +956,10 @@ public class FrcReview extends RobotModel {
                 if (CTRE_KINDS.contains(kind) && nc.getArguments().size() >= 2)
                   bus = busName(t, nc.getArguments().get(1));
                 int line = line(t.cu, nc);
-                devices.add(new CanDevice(kind, type, bus, id, t.file, line, enclosing(t, nc),
-                    lineText(t.cu, line), t));
+                String where = enclosing(t, nc);
+                String holder = holders.isEmpty() ? where : t.simple + "." + holders.peek();
+                devices.add(new CanDevice(kind, type, bus, id, t.file, line, where,
+                    lineText(t.cu, line), t, holder));
               } else {
                 unresolved[0]++;
               }
@@ -953,6 +969,12 @@ public class FrcReview extends RobotModel {
         }, null);
       }
     }
+    return devices;
+  }
+
+  void checkCanIds() {
+    int[] unresolved = {0};
+    List<CanDevice> devices = canDevices(unresolved);
     Map<String, List<CanDevice>> byKey = new TreeMap<>();
     for (CanDevice d : devices)
       byKey.computeIfAbsent(d.kind() + "|" + d.bus() + "|" + d.id(), k -> new ArrayList<>()).add(d);
@@ -2859,6 +2881,271 @@ public class FrcReview extends RobotModel {
   }
 
   // ---------------------------------------------------------------------------------------------
+  // Behavior diff (--base): what the robot does differently from the base ref
+  // ---------------------------------------------------------------------------------------------
+
+  /** Parses the sources and marks project classes. Returns the robot class, or null if none. */
+  TypeInfo prepare(List<Path> files) throws IOException {
+    if (!parse(files)) return null;
+    TypeInfo root = findRoot(null);
+    Path sourceRoot = root != null ? sourceRootOf(root) : null;
+    if (root == null) {
+      Path main = projectDir.resolve("src").resolve("main").resolve("java");
+      sourceRoot = Files.isDirectory(main) ? main : projectDir;
+    }
+    for (TypeInfo t : types.values()) {
+      t.project = sourceRoot != null && projectDir.resolve(t.file).startsWith(sourceRoot);
+      t.origin = t.project ? "project" : "library";
+    }
+    for (TypeInfo t : types.values()) t.category = categorize(t, root);
+    return root;
+  }
+
+  /** One fact about the robot's behavior: a key that stays the same across versions, and its value. */
+  record Fact(String key, String value, Map<String, Object> info) {}
+
+  /** The behavior facts of this project, by kind: bindings, default commands, CAN devices, ... */
+  Map<String, Map<String, Fact>> behaviorFacts() throws IOException {
+    Map<String, Map<String, Fact>> out = new LinkedHashMap<>();
+    for (String k : List.of("bindings", "defaultCommands", "canDevices", "mechanisms", "constants", "autos"))
+      out.put(k, new TreeMap<>());
+    Set<String> all = types.values().stream().filter(t -> t.project).map(t -> t.fqn)
+        .collect(Collectors.toCollection(TreeSet::new));
+    Map<String, Object> b = extractBindings(all);
+    for (Object o : (List<?>) b.get("bindings")) {
+      Map<?, ?> m = (Map<?, ?>) o;
+      String port = String.valueOf(m.get("controllerPort"));
+      String controller = m.get("controller") + (port.isEmpty() ? "" : " (port " + port + ")");
+      String trigger = triggerKey(String.valueOf(m.get("trigger"))) + "." + m.get("binding");
+      String key = controller + " | " + trigger;
+      Map<String, Object> info = new LinkedHashMap<>();
+      info.put("controller", controller);
+      info.put("trigger", trigger);
+      putFact(out.get("bindings"), key, String.valueOf(m.get("command")), info, m);
+    }
+    for (Object o : (List<?>) b.get("defaultCommands")) {
+      Map<?, ?> m = (Map<?, ?>) o;
+      String mech = m.get("mechanism") != null ? simpleOf(String.valueOf(m.get("mechanism")))
+          : String.valueOf(m.get("mechanismField"));
+      Map<String, Object> info = new LinkedHashMap<>();
+      info.put("mechanism", mech);
+      putFact(out.get("defaultCommands"), mech, String.valueOf(m.get("command")), info, m);
+    }
+    for (CanDevice d : canDevices(new int[1])) {
+      String where = d.holder();
+      Map<String, Object> info = new LinkedHashMap<>();
+      info.put("type", d.type());
+      info.put("field", where);
+      String value = d.id(); // bus names are often computed; compare the ID only
+      Map<String, Object> at = new LinkedHashMap<>();
+      at.put("file", d.file());
+      at.put("line", d.line());
+      putFact(out.get("canDevices"), d.type() + " " + where, value, info, at);
+    }
+    for (TypeInfo t : types.values()) {
+      if (!t.project || !isSubsystem(t) || isAbstract(t) || !t.kind.equals("class")) continue;
+      Map<String, Object> info = new LinkedHashMap<>();
+      info.put("name", t.simple);
+      Map<String, Object> at = new LinkedHashMap<>();
+      at.put("file", t.file);
+      at.put("line", t.line);
+      putFact(out.get("mechanisms"), t.simple, "", info, at);
+    }
+    for (TypeInfo t : types.values()) {
+      if (!t.project) continue;
+      String owner = t.fqn.startsWith(t.pkg + ".") && !t.pkg.isEmpty() ? t.fqn.substring(t.pkg.length() + 1) : t.fqn;
+      for (Tree member : t.tree.getMembers()) {
+        if (member instanceof VariableTree v && v.getInitializer() != null) {
+          Set<Modifier> mods = v.getModifiers().getFlags();
+          boolean constant = mods.contains(Modifier.STATIC) && mods.contains(Modifier.FINAL)
+              || t.kind.equals("interface");
+          if (!constant) continue;
+          String type = v.getType() == null ? "" : v.getType().toString();
+          if (!isConstantsClass(t) && !type.matches("double|float|int|long|short|byte|boolean|String"
+              + "|Double|Float|Integer|Long|Boolean")) continue;
+          String name = owner + "." + v.getName();
+          constantFact(out.get("constants"), t, name, v.getName().toString(), v.getInitializer(), v);
+        } else if (member instanceof BlockTree block && block.isStatic() && isConstantsClass(t)) {
+          // Settings filled in a static block: CLIMBER.CurrentLimits.StatorCurrentLimit = 60;
+          for (StatementTree st : block.getStatements())
+            if (st instanceof ExpressionStatementTree es && es.getExpression() instanceof AssignmentTree a) {
+              String target = squash(a.getVariable().toString());
+              constantFact(out.get("constants"), t, owner + "." + target,
+                  target.substring(target.lastIndexOf('.') + 1), a.getExpression(), st);
+            }
+        }
+      }
+    }
+    Path deploy = projectDir.resolve("src").resolve("main").resolve("deploy");
+    if (Files.isDirectory(deploy)) {
+      try (Stream<Path> s = Files.walk(deploy)) {
+        for (Path p : s.filter(Files::isRegularFile).sorted().toList()) {
+          String rel = projectDir.relativize(p).toString().replace('\\', '/');
+          String kind = rel.endsWith(".auto") ? "PathPlanner auto" : rel.endsWith(".path") ? "PathPlanner path"
+              : rel.endsWith(".traj") ? "Choreo trajectory" : rel.endsWith(".chor") ? "Choreo project" : null;
+          if (kind == null) continue;
+          Map<String, Object> info = new LinkedHashMap<>();
+          info.put("kind", kind);
+          info.put("file", rel);
+          String content = Files.readString(p, StandardCharsets.UTF_8).replace("\r\n", "\n");
+          putFact(out.get("autos"), rel, Integer.toHexString(content.hashCode()), info, null);
+        }
+      }
+    }
+    return out;
+  }
+
+  /** A trigger's text without the bindings chained before this one: a.whileTrue(x).onFalse is a.onFalse. */
+  static String triggerKey(String trigger) {
+    String t = trigger.replaceAll("\\s+\\.", ".").replaceAll("\\s+", " ");
+    int cut = t.length();
+    for (String b : BINDING_BEHAVIOR.keySet()) {
+      int i = t.indexOf("." + b + "(");
+      if (i >= 0 && i < cut) cut = i;
+    }
+    return t.substring(0, cut);
+  }
+
+  void constantFact(Map<String, Fact> into, TypeInfo t, String name, String simpleName,
+      ExpressionTree value, Tree site) {
+    Map<String, Object> info = new LinkedHashMap<>();
+    info.put("name", name);
+    String kind = constantKind(simpleName);
+    if (kind.equals("other") && t.simple.matches("(?i).*(ids|ports|can|channels|dio|pwm)")) kind = "id or port";
+    info.put("kind", kind);
+    Map<String, Object> at = new LinkedHashMap<>();
+    at.put("file", t.file);
+    at.put("line", line(t.cu, site));
+    putFact(into, name, squash(value.toString()), info, at);
+  }
+
+  static void putFact(Map<String, Fact> into, String key, String value, Map<String, Object> info, Map<?, ?> at) {
+    Map<String, Object> i = new LinkedHashMap<>(info);
+    if (at != null) {
+      i.put("file", at.get("file"));
+      i.put("line", at.get("line"));
+    }
+    Fact old = into.get(key);
+    // The same key twice (one button bound to two commands): one fact with both values.
+    if (old != null) into.put(key, new Fact(key, old.value() + "; " + value, old.info()));
+    else into.put(key, new Fact(key, value, i));
+  }
+
+  static final Pattern GAIN_NAME = Pattern.compile("(?:^|_|(?<=[a-z0-9]))[kK][PIDSVAGF](?=$|_|[A-Z0-9])"
+      + "|(?i:gain|pid|feedforward)|_[PIDF]$|^[PIDF]$");
+
+  /** What kind of setting a constant's name suggests, so the report can point out the risky ones. */
+  static String constantKind(String name) {
+    if (GAIN_NAME.matcher(name).find()) return "gain";
+    String n = name.toLowerCase(Locale.ROOT);
+    if (n.contains("current") || n.endsWith("amps")) return "current limit";
+    if (n.matches(".*(limit|min|max|lower|upper|forward|reverse|stow|range).*")) return "limit";
+    if (n.matches(".*(speed|velocity|rpm|rps|volt|percent|output|power|accel|cruise|jerk|rate).*")) return "speed";
+    if (n.matches(".*(setpoint|position|angle|height|target|offset).*")) return "setpoint";
+    if (n.matches("(.*_)?(id|can|port|channel|.*_id)|.*(Id|ID|Port|Channel)") || name.matches(".*(Id|ID|Port|Channel)$")) return "id or port";
+    return "other";
+  }
+
+  /** Compares the base's facts with this project's. Each change lists before and after. */
+  static Map<String, Object> diffFacts(String base, Map<String, Map<String, Fact>> before,
+      Map<String, Map<String, Fact>> after) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("base", base);
+    int total = 0;
+    Map<String, Object> counts = new LinkedHashMap<>();
+    for (String kind : after.keySet()) {
+      Map<String, Fact> a = before.getOrDefault(kind, Map.of()), b = after.get(kind);
+      List<Map<String, Object>> changes = new ArrayList<>();
+      Set<String> keys = new TreeSet<>(a.keySet());
+      keys.addAll(b.keySet());
+      int addedOrRemoved = 0;
+      for (String k : keys) {
+        Fact x = a.get(k), y = b.get(k);
+        if (x != null && y != null && x.value().equals(y.value())) continue;
+        // New and deleted constants come with new and deleted code; only changed values are news.
+        if (kind.equals("constants") && (x == null || y == null)) { addedOrRemoved++; continue; }
+        Map<String, Object> c = new LinkedHashMap<>();
+        c.put("change", x == null ? "added" : y == null ? "removed" : "changed");
+        Map<String, Object> info = new LinkedHashMap<>((y != null ? y : x).info());
+        Object file = info.remove("file"), line = info.remove("line");
+        if (kind.equals("autos")) info.remove("file");
+        c.putAll(info);
+        if (kind.equals("autos")) c.put("file", k);
+        boolean hasValue = !kind.equals("mechanisms") && !kind.equals("autos");
+        if (hasValue && x != null) c.put("before", x.value());
+        if (hasValue && y != null) c.put("after", y.value());
+        if (file != null && !kind.equals("autos")) {
+          c.put("file", file);
+          c.put("line", line);
+          if (y == null) c.put("in", "base");
+        }
+        changes.add(c);
+      }
+      // A device that only moved or was renamed (same type and ID) is not a change to the robot.
+      if (kind.equals("canDevices")) {
+        List<Map<String, Object>> moved = new ArrayList<>();
+        for (Map<String, Object> r : changes) {
+          if (!"removed".equals(r.get("change"))) continue;
+          for (Map<String, Object> n : changes)
+            if ("added".equals(n.get("change")) && !moved.contains(n) && Objects.equals(n.get("type"), r.get("type"))
+                && Objects.equals(n.get("after"), r.get("before"))) {
+              moved.add(r);
+              moved.add(n);
+              break;
+            }
+        }
+        changes.removeAll(moved);
+      }
+      // Risky constants first: gains, limits and speeds before the rest.
+      if (kind.equals("constants"))
+        changes.sort(Comparator.comparingInt((Map<String, Object> c) -> List.of("gain", "current limit",
+            "limit", "speed", "setpoint", "id or port", "other").indexOf(String.valueOf(c.get("kind"))))
+            .thenComparing(c -> String.valueOf(c.get("name"))));
+      out.put(kind, changes);
+      counts.put(kind, changes.size());
+      if (kind.equals("constants")) counts.put("constantsAddedOrRemoved", addedOrRemoved);
+      total += changes.size();
+    }
+    counts.put("total", total);
+    out.put("summary", counts);
+    return out;
+  }
+
+  /** The behavior diff against base, or a warning (and null) when the base cannot be read. */
+  Map<String, Object> behaviorDiff(Path project, String base) {
+    Path temp = null;
+    try {
+      temp = Files.createTempDirectory("frc-code-review-base-");
+      String err = extractRef(project, base, temp);
+      if (err != null) {
+        warnings.add("No behavior diff: " + err);
+        return null;
+      }
+      FrcReview other = new FrcReview(temp);
+      List<Path> files = other.findSources();
+      Map<String, Map<String, Fact>> before;
+      if (files.isEmpty()) {
+        before = new LinkedHashMap<>(); // the robot code is new on this branch
+      } else {
+        PrintStream saved = System.err;
+        try {
+          System.setErr(new PrintStream(OutputStream.nullOutputStream()));
+          other.prepare(files);
+        } finally {
+          System.setErr(saved);
+        }
+        before = other.behaviorFacts();
+      }
+      return diffFacts(base, before, behaviorFacts());
+    } catch (IOException | InterruptedException | RuntimeException e) {
+      warnings.add("No behavior diff: could not read " + base + " (" + e + ").");
+      return null;
+    } finally {
+      if (temp != null) deleteTree(temp);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // Reviewing a git ref without touching the checkout
   // ---------------------------------------------------------------------------------------------
 
@@ -2875,7 +3162,12 @@ public class FrcReview extends RobotModel {
     try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip))) {
       ZipEntry e;
       while ((e = in.getNextEntry()) != null) {
-        Path target = dest.resolve(e.getName()).normalize();
+        Path target;
+        try {
+          target = dest.resolve(e.getName()).normalize();
+        } catch (InvalidPathException bad) {
+          continue; // a file name this system cannot write (such as non-ASCII under LANG=C)
+        }
         if (!target.startsWith(dest)) continue; // never write outside the temporary folder
         if (e.isDirectory()) Files.createDirectories(target);
         else {

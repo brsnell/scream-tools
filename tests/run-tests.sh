@@ -204,8 +204,38 @@ if command -v git > /dev/null 2>&1; then
   check "review: --ref recorded" "$work/ref.json" '"ref": "HEAD"'
   check "review: --ref left the edit in place" "$work/repo/src/main/java/frc/robot/Robot.java" 'robotPeriodic'
   expect_code "review: unknown ref is an error" 2 "$review" --project "$work/repo" --ref no-such-branch
+
+  # --base: what the robot does differently from a base ref.
+  cp -R "$bad" "$work/diff"
+  ( cd "$work/diff" && git init -q && git add -A \
+    && git -c user.name=test -c user.email=test@example.com commit -q -m base )
+  robot="$work/diff/src/main/java/frc/robot"
+  sed -i.bak 's/driver.x().onTrue(intake.pulse());/driver.x().onTrue(intake.collect());/' "$robot/RobotContainer.java"
+  sed -i.bak 's/StatorCurrentLimit = 60;/StatorCurrentLimit = 120;/; s/int ARM = 12;/int ARM = 15;/' "$robot/Constants.java"
+  sed -i.bak 's/TARGET_RPS = 60.0;/TARGET_RPS = 75.0;/' "$robot/subsystems/Shooter.java"
+  rm -f "$robot"/*.bak "$robot"/subsystems/*.bak "$robot/subsystems/Vision.java"
+  sed -i.bak '/subsystems.Vision vision/d' "$robot/Robot.java" && rm -f "$robot/Robot.java.bak"
+  echo '{}' > "$work/diff/src/main/deploy/pathplanner/autos/TwoPiece.auto"
+  "$review" --project "$work/diff" --base HEAD --out "$work/diff.json" 2> /dev/null
+  check "review: --base changed binding" "$work/diff.json" '"before": "intake.pulse()"'
+  check "review: --base changed binding (after)" "$work/diff.json" '"after": "intake.collect()"'
+  check "review: --base changed CAN ID" "$work/diff.json" '"field": "ArmIOReal.motor"'
+  check "review: --base changed current limit" "$work/diff.json" '"name": "Constants.Motors.CLIMBER.CurrentLimits.StatorCurrentLimit"'
+  check "review: --base constant kind" "$work/diff.json" '"kind": "current limit"'
+  check "review: --base changed speed" "$work/diff.json" '"after": "75.0"'
+  check "review: --base removed subsystem" "$work/diff.json" '"name": "Vision"'
+  check "review: --base added auto" "$work/diff.json" '"file": "src/main/deploy/pathplanner/autos/TwoPiece.auto"'
+  check_not "review: --base leaves out what did not change" "$work/diff.json" '"trigger": "a.onTrue"'
+  ( cd "$work/diff" && git add -A && git -c user.name=test -c user.email=test@example.com commit -q -m change )
+  "$review" --project "$work/diff" --ref HEAD --base HEAD~1 --out "$work/diff2.json" 2> /dev/null
+  check "review: --ref with --base" "$work/diff2.json" '"after": "intake.collect()"'
+  "$review" --project "$work/diff" --base HEAD --out "$work/diff3.json" 2> /dev/null
+  check "review: --base with no changes" "$work/diff3.json" '"total": 0'
+  expect_code "review: unknown --base is a warning, not an error" 0 "$review" --project "$work/diff" --base no-such-branch
+  "$review" --project "$work/diff" --base no-such-branch --out "$work/diff4.json" 2> /dev/null
+  check "review: unknown --base warns" "$work/diff4.json" 'No behavior diff'
 else
-  echo "note: git not found; skipped the --ref tests"
+  echo "note: git not found; skipped the --ref and --base tests"
 fi
 
 echo "$pass passed, $fail failed"

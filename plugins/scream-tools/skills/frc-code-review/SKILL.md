@@ -73,12 +73,14 @@ The launcher is `scripts/run.sh` in this skill's own folder, the folder that con
 
 ```bash
 <this-skill-folder>/scripts/run.sh --project "<robot-project>" --out "<temp-folder>/findings.json" \
-    [--ref <branch or FETCH_HEAD>] [--files <changed files...>]
+    [--ref <branch or FETCH_HEAD>] [--base <base ref>] [--files <changed files...>]
 ```
 
 - `--files`: the changed files, as paths relative to the project. Findings are limited to those
   files (and to problems reached from them); the whole project is still read.
 - `--ref`: review a branch or fetched pull request without touching the checkout.
+- `--base`: when reviewing changes, the base found in step 1 (the merge-base commit, or the pull
+  request's base branch). The scan then also reports what the robot does differently from it.
 - Without `bash` (Windows without Git Bash): `java <this-skill-folder>/scripts/FrcReview.java ...`
   with a JDK 17 or newer, adding `--references <this-skill-folder>/references` so the season API
   list is found.
@@ -94,6 +96,11 @@ Read `findings.json`. Do not re-derive the scan's results from the source yourse
 - `teamRules`: settings the team set (step 6);
 - `findings`: each with `rule`, `severity`, `confidence`, `file`, `line`, `message`, `evidence`
   and `related` locations (for example, the `periodic()` that reaches a problem in another method);
+- `behaviorDiff` (with `--base`): what changed on the robot since the base: `bindings`,
+  `defaultCommands`, `canDevices`, `mechanisms` (subsystems added or removed), `constants` (changed
+  values, each with a `kind`: gain, current limit, limit, speed, setpoint, id or port, other) and
+  `autos` (PathPlanner and Choreo files in `deploy/`). Each change has `change` (added, removed,
+  changed), `before` and `after`, and a location (`"in": "base"` when it is only in the base);
 - `warnings`: things the scan could not check. Pass these on.
 
 ## 4. Confirm every scan finding
@@ -162,8 +169,9 @@ files set the same setting). See `references/team-rules.md` for the format.
 FRC code review: <target> (<season>, <command framework>)
 
 What this changes on the robot
-- <only when reviewing changes: button bindings, default commands, CAN devices, gains, limits and
-  autos that changed, read from the diff of RobotContainer, constants, subsystems and deploy/>
+- <only when reviewing changes: from behaviorDiff, in plain words: "A now runs intake.collect()
+  instead of intake.pulse()", "Elevator kP 8 → 40", "new TalonFX on CAN ID 14 (Shooter.feeder)".
+  Gains, limits, speeds and CAN IDs first; group many auto or path file changes into one line>
 
 Must fix before the next match
 1. <file>:<line>: <what is wrong>. <what it does on the robot>. <what to do>.
