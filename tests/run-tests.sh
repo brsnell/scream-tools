@@ -232,11 +232,11 @@ for fx in v2-command-robot v3-mechanism-robot; do
   expect "review: clean fixture $fx has no findings" /dev/null "$work/clean-$fx.txt"
 done
 
-# --files keeps findings in (or reached from) the named files only.
+# --files scopes Java findings while retaining project-file findings.
 "$review" --project "$bad" --files src/main/java/frc/robot/subsystems/Shooter.java \
   --out "$work/files.json" 2> /dev/null
 finding_list "$work/files.json" > "$work/files.txt"
-grep 'Shooter.java' "$fixtures/review-bad-robot.expected" > "$work/files.expected"
+grep -E 'Shooter\.java|^(VENDOR-MISMATCH|MERGE-MARKER) ' "$fixtures/review-bad-robot.expected" > "$work/files.expected"
 expect "review: --files limits findings" "$work/files.expected" "$work/files.txt"
 
 shooter=src/main/java/frc/robot/subsystems/Shooter.java
@@ -257,7 +257,7 @@ expect "review: comma-separated and mixed paths match separate arguments" \
   --out "$work/files-partial.json" 2> "$work/files-partial.log"
 finding_list "$work/files-partial.json" > "$work/files-partial.txt"
 expect "review: partial matches keep findings" "$work/files.expected" "$work/files-partial.txt"
-warning="--files path does not match any project Java source: $typo"
+warning="--files path does not match a reviewed project file: $typo"
 check "review: partial match names the typo on stderr" "$work/files-partial.log" "$warning"
 check "review: partial match includes the JSON warning" "$work/files-partial.json" "\"$warning\""
 
@@ -274,7 +274,15 @@ check_not "review: no match writes an error instead of a findings summary" "$wor
 "$review" --project "$bad" --files src/main/java/frc/robot/Main.java \
   --out "$work/files-clean.json" 2> /dev/null
 finding_list "$work/files-clean.json" > "$work/files-clean.txt"
-expect "review: matching a clean source file succeeds" /dev/null "$work/files-clean.txt"
+project_expected="$fixtures/review-project-files.expected"
+expect "review: Java-only scope retains project rules" "$project_expected" "$work/files-clean.txt"
+check "review: scope explains omitted Java findings" "$work/files-clean.json" 'outside --files:'
+for path in build.gradle vendordeps/REVLib.json; do
+  "$review" --project "$bad" --files "$path" --out "$work/project-only.json" 2> "$work/project-only.log"
+  finding_list "$work/project-only.json" > "$work/project-only.txt"
+  expect "review: $path alone retains project rules" "$project_expected" "$work/project-only.txt"
+  check_not "review: $path is accepted" "$work/project-only.log" 'does not match'
+done
 
 # Team rules from AGENTS.md / CLAUDE.md; AGENTS.md wins on a conflict.
 cp -R "$bad" "$work/team"

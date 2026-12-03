@@ -81,16 +81,18 @@ absolute path as **one plain command**. Replace the example values with literal 
 options that do not apply.
 
 ```bash
-"/absolute/path/to/frc-code-review/scripts/run.sh" --project "/path/to/robot" --out "/tmp/frc-review-42.json" --ref FETCH_HEAD --base origin/main --files "src/main/java/frc/robot/Robot.java,src/main/java/frc/robot/RobotContainer.java"
+"/absolute/path/to/frc-code-review/scripts/run.sh" --project "/path/to/robot" --out "/tmp/frc-review-42.json" --ref FETCH_HEAD --base origin/main --files "src/main/java/frc/robot/Robot.java,src/main/java/frc/robot/RobotContainer.java,vendordeps/REVLib.json"
 ```
 
 Do not prepend `bash` or an environment assignment. Do not use shell chaining, pipes, redirects,
 variables or command substitution. Read the output file in a separate call. In Claude Code, allow
 `Bash(/absolute/path/to/frc-code-review/scripts/run.sh *)` with the actual installed launcher path.
 
-- Pass project-relative Java source paths to `--files` as separate arguments or as a comma-separated
-  list, as shown above. You can mix both forms and repeat the flag. Findings are limited to the
-  selected files and problems reached from them. The scanner reads the whole project.
+- Pass project-relative changed paths to `--files` as separate arguments or as a comma-separated
+  list, as shown above. You can mix both forms and repeat the flag. The scanner runs all rules on the whole project. It shows Java
+  findings in or reached from selected files, and always includes findings in reviewed project
+  files such as build.gradle, vendordeps JSON and deploy assets. Warnings identify rules with
+  Java findings outside the selection.
   Unmatched paths appear on stderr and in the JSON warnings. If no paths match, the scanner
   writes a JSON error and exits with code 2.
 - `--ref`: review a branch or fetched pull request without touching the checkout.

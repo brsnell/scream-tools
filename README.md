@@ -146,8 +146,9 @@ path/to/scream-tools/plugins/scream-tools/skills/frc-code-review/scripts/run.sh 
 Use `--version` to print the release from the installed plugin manifest. When you copy the skill
 folder by itself, the scanner labels it `frc-code-review (standalone)`.
 
-`--ref <branch>` reviews a branch without checking it out. `--files` limits findings to the selected
-project-relative Java source paths. Pass separate arguments (`--files a.java b.java`) or a
+`--ref <branch>` reviews a branch without checking it out. `--files` scopes Java findings to the selected
+project-relative paths and related Java locations. Project-file findings (including vendordep season
+mismatches) are always reported. Build files and vendordep JSON are accepted paths. Pass separate arguments (`--files a.java b.java`) or a
 comma-separated list (`--files a.java,b.java`). Unmatched paths appear on stderr and in the JSON
 warnings. If no paths match, the scanner writes a JSON error and exits with code `2`.
 
