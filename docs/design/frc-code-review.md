@@ -1,8 +1,9 @@
 # Design: `frc-code-review`
 
-*Status: draft for review. December 2026.*
+*Status: approved design, December 2026. Decisions are recorded in [section 14](#14-decisions).*
 
-A SCREAM Tools skill that reviews FRC robot code the way a good software mentor does: it checks
+A SCREAM Tools skill that reviews **Java** FRC robot code (WPILib Java) the way a good software
+mentor does: it checks
 that the code does what the mechanism is supposed to do, catches what would hurt the robot or lose
 a match, and explains each finding in terms of what the robot would actually do. It has two modes,
 **teacher** and **mentor**, and starts every review from a deterministic scan of the code.
@@ -22,7 +23,7 @@ a match, and explains each finding in terms of what the robot would actually do.
 11. [Files](#11-files)
 12. [Testing](#12-testing)
 13. [Build order](#13-build-order)
-14. [Open questions](#14-open-questions)
+14. [Decisions](#14-decisions)
 
 ---
 
@@ -30,6 +31,8 @@ a match, and explains each finding in terms of what the robot would actually do.
 
 **Goals**
 
+- **Java robot projects only.** The skill reviews WPILib Java code. It does not review C++ or
+  Python (RobotPy) robots (section 3, *Java only*).
 - One skill, two modes:
   - **Teacher**: a review done *with* a student. A few findings at a time, guiding questions, and the
     student makes every fix.
@@ -52,6 +55,7 @@ a match, and explains each finding in terms of what the robot would actually do.
 - No running robot or pull-request code.
 - No editing robot code unless the user asks, and then one fix at a time.
 - No posting to GitHub unless the user asks.
+- No C++ or Python (RobotPy) reviews.
 - Not a general Java linter. Generic style is the lowest priority and is mostly left to the team's
   formatter (Spotless and similar).
 
@@ -75,7 +79,7 @@ From the FRC review skills surveyed in
   `k2026Reefscape`, but Reefscape was the 2025 game. We read the season from the project and keep
   year-specific facts in dated reference files (section 8).
 - **Hard-coding one team's house style.** Demacia forbids the `k` prefix on constants; 1868 allows
-  it. Style rules come from a team file, with neutral defaults.
+  it. Team rules come from the team's own `AGENTS.md` or `CLAUDE.md`, with neutral defaults.
 - **Reading a checklist aloud** and burying the student in notes.
 - **Claude-only features** (subagents, `$ARGUMENTS`), which break Codex and Grok.
 
@@ -102,10 +106,18 @@ Can the agent start it by itself? Yes: unlike `frc-visualize-code`, this skill d
 | Target the user gives | What gets reviewed |
 | --- | --- |
 | Nothing | Changes on the current branch against its base (`git merge-base HEAD <default branch>`), plus uncommitted changes. If there are none, ask. |
-| A branch name | That branch against its base. |
-| A pull request number | Its branch, if `git` can fetch it (`refs/pull/<n>/head`). The GitHub CLI is optional; if neither works, ask for the branch name. |
+| A branch name | That branch against its base, read with `--ref` (the user's checkout is not switched). |
+| A pull request number | If the GitHub CLI (`gh`) is installed and signed in: `gh pr view <n>` for the title, description and base branch (the description is used as the requirements in step 1), and `gh pr diff <n>` for the changed files. Otherwise `git fetch origin pull/<n>/head` and review against the default branch. Either way the PR's code is read from a fetched ref (extracted with `git archive`, like the base in section 6); the skill never switches the user's branch. If neither works, ask for the branch name. |
 | A file or folder | Those files. |
 | "the whole robot" | The whole project (mentor mode only; teacher mode asks for one subsystem or command). |
+
+**Java only.** Before anything else, the skill checks that the project is a Java robot project
+(`build.gradle` with GradleRIO and Java sources under `src/main/java`). If it finds a C++ robot
+(`src/main/cpp`) or a RobotPy robot (`robot.py`, `pyproject.toml` with `robotpy`) and no Java, it
+says that `frc-code-review` only supports Java and stops without reviewing. In a mixed repository
+it reviews only the Java code and says which parts it skipped. The scan enforces the same check
+(exit code `5`). The skill's `description` says "Java" so agents do not pick it for other
+languages.
 
 Changed files are the **focus**, but the agent reads each changed class in full, plus the code
 that creates and binds it (`Robot`, `RobotContainer`). Most real problems need the whole class.
@@ -177,13 +189,15 @@ To stop the copies drifting, the model lives between marker comments in both fil
 ```
 run.sh --project DIR        robot project (default: current folder)
        [--files F...]       limit findings to these files (the rest of the project is still read)
+       [--ref REF]          review this git ref (a branch or a fetched PR) instead of the
+                            working tree, read with git archive; the checkout is not touched
        [--base REF]         also produce the behavior diff against this git ref (mentor mode)
-       [--rules FILE]       team rules file (default: <project>/.scream/review-rules.md, if present)
        [--out FILE]         default: print JSON to stdout
 ```
 
 Exit codes follow `frc-visualize-code`: `0` done, `2` bad arguments or no Java sources, `4` no
-JDK 17+. Findings never change the exit code.
+JDK 17+, plus `5` not a Java robot project (C++ or RobotPy found, no Java). Findings never change
+the exit code.
 
 **Output: `findings.json`**
 
@@ -225,7 +239,7 @@ Severity is the default; the agent may lower it after reading the context, and m
 | `LOOP-PRINT` | `System.out.print*` inside a loop method | should-fix | high | |
 | `CAN-DUP` | The same CAN ID used by two devices of the same kind on the same bus | must-fix | medium | Resolves IDs through constants, as the visualizer resolves controller ports. |
 | `MOTOR-NO-CURRENT-LIMIT` | A motor controller whose configuration never sets a current limit | should-fix | medium | Drivetrain motors from known generated swerve code are skipped. |
-| `MOTOR-SET-IN-PERIODIC` | A subsystem's `periodic()` sets a motor output (`set`, `setVoltage`, `setControl`, `stopMotor`) | should-fix | medium | Demacia treats this as must-fix; teams can raise it in their rules file. |
+| `MOTOR-SET-IN-PERIODIC` | A subsystem's `periodic()` sets a motor output (`set`, `setVoltage`, `setControl`, `stopMotor`) | should-fix | medium | Demacia treats this as must-fix; a team can raise it in its `AGENTS.md` or `CLAUDE.md` (section 8). |
 | `MECH-NO-LIMIT` | A position mechanism (arm, elevator, pivot, wrist: by name, or uses position control) with no soft limit, limit switch or clamp on its setpoint | should-fix | low | Low confidence by design: the agent must check. |
 | `CMD-NO-REQUIREMENT` | A command that calls methods on a subsystem it does not require (inline factories without the subsystem, `Command` subclasses missing `addRequirements`) | must-fix | medium | |
 | `CMD-NEVER-ENDS` | A command with `isFinished()` returning `false`, bound with `onTrue` (so nothing ends it) | should-fix | medium | Default commands are excluded. |
@@ -307,11 +321,16 @@ robot" rather than guessing.
 
 ## 8. Team rules and season references
 
-**Team rules file (optional).** `<project>/.scream/review-rules.md`, written by the team in plain
-Markdown. The agent reads it; the scan reads a small fenced block of settings from it:
+**Team rules live in the robot project's `AGENTS.md` or `CLAUDE.md`.** These are the files the
+agents already read at the start of every session: Codex and Grok read `AGENTS.md`, Claude Code
+reads `CLAUDE.md`. A team that uses more than one agent keeps the rules in `AGENTS.md` and puts
+`@AGENTS.md` in `CLAUDE.md`, as this repository does. There is no separate rules file.
+
+The team adds a section headed `Code review rules`, written in plain Markdown, with an optional
+fenced `scream-review` block of settings that the scan also reads:
 
 ````markdown
-# Team 1234 review rules
+## Code review rules
 
 ```scream-review
 constant-prefix: none        # none | k | either
@@ -324,8 +343,14 @@ ignore: CONST-MAGIC
 - Use our TalonFXMotor wrapper, never raw TalonFX.
 ````
 
-Without a rules file, the skill uses neutral defaults and does not comment on house-style
-choices that teams disagree on (constant prefixes, field prefixes).
+- The **agent** applies the whole section, prose included, as the team's rules.
+- The **scan** reads only the `scream-review` block, from `AGENTS.md` and `CLAUDE.md` at the
+  project root. If both files have a block and a setting differs, `AGENTS.md` wins and the scan
+  adds a warning.
+- Without a `Code review rules` section, the skill uses neutral defaults and does not comment on
+  house-style choices that teams disagree on (constant prefixes, field prefixes).
+- In teacher and mentor reports, a finding that comes from a team rule says so ("team rule:
+  ..."), so students can tell team conventions from general robot problems.
 
 **Season and library references.** In the skill's `references/` folder, loaded only when the
 project uses them:
@@ -370,7 +395,8 @@ Checked and fine
 - Repeated issues are grouped ("all eight motors in `Intake.java` lack current limits").
 - No invented findings to fill a section; empty sections are left out.
 - If the user asks, the same report is written to `CODE-REVIEW.md`, or posted as a pull-request
-  review comment through `gh` if it is available.
+  review comment with `gh` (only when `gh` is installed and signed in; otherwise the skill says so
+  and offers the file instead).
 
 ### Teacher mode
 
@@ -407,7 +433,7 @@ plugins/scream-tools/skills/frc-code-review/
     wpilib-2026.md  wpilib-2027.md  ctre-phoenix6.md  rev.md
     advantagekit.md  pathplanner.md  vision.md
     teacher-mode.md           guiding-question examples, by rule
-    example-rules.md          a sample .scream/review-rules.md
+    example-rules.md          a sample "Code review rules" section for AGENTS.md / CLAUDE.md
 tests/fixtures/
   review-bad-robot/           a small robot with one planted problem per rule
   review-clean-robot/         the same robot fixed: no must-fix findings allowed
@@ -436,21 +462,27 @@ README gets a section for the new skill with install steps for Claude Code, Code
 3. `SKILL.md` with both modes, using the scan.
 4. Remaining rules and the season reference files.
 5. Behavior diff (`--base`).
-6. Team rules file.
+6. Team rules from `AGENTS.md` / `CLAUDE.md`.
 7. Trial on public team repositories; tune; README; release.
 
 Steps 1–3 give a usable skill on their own.
 
-## 14. Open questions
+## 14. Decisions
 
-1. **Sharing the model:** keep two copies kept identical by a test (proposed), or merge both
-   tools into one script that both skills call? One script is less code, but the skills would then
-   depend on each other when copied separately.
-2. **Severity of `MOTOR-SET-IN-PERIODIC`:** Demacia says must-fix; many teams drive simple
-   mechanisms from `periodic()` with a state variable on purpose. Proposed default: should-fix.
-3. **Rules file location:** `.scream/review-rules.md`, or a section in the project's
-   `AGENTS.md`/`CLAUDE.md` that all three agents already read?
-4. **C++ and Python robots:** the scan is Java-only. Should the skill still review C++ and RobotPy
-   code with the checklist alone (no scan), or decline?
-5. **Pull requests by number:** is `git fetch origin refs/pull/<n>/head` enough, or should the
-   skill use `gh` when it is installed?
+Agreed December 2026:
+
+1. **Java only.** The skill reviews WPILib Java robot projects only. For C++ or RobotPy projects it
+   says so and stops; in mixed repositories it reviews only the Java code (section 3).
+2. **Sharing the model with `frc-visualize-code`:** two identical copies, one in each skill's
+   script, between marker comments, with a test that fails if they differ (section 5). Each skill
+   folder stays self-contained.
+3. **`MOTOR-SET-IN-PERIODIC` defaults to should-fix.** A team can raise it to must-fix in its
+   rules (section 8).
+4. **Team rules go in the robot project's `AGENTS.md` or `CLAUDE.md`**, in a `Code review rules`
+   section with an optional `scream-review` settings block. No separate rules file (section 8).
+5. **Pull requests use `gh` when it is available** (installed and signed in), for the PR's
+   description, base branch and code; otherwise plain `git fetch origin pull/<n>/head`; otherwise
+   the skill asks for the branch name (section 3). Posting a review to GitHub also needs `gh`, and
+   happens only when the user asks.
+6. **No compiling.** The skill never runs Gradle (section 1).
+7. **Name:** `frc-code-review`.
