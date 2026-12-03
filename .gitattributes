@@ -1,2 +1,4 @@
 # Shell scripts must keep LF endings, or Git Bash on Windows cannot run them.
 *.sh text eol=lf
+# Expected test output is compared line by line, so keep it LF on every platform.
+*.expected text eol=lf

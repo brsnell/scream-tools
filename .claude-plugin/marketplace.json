@@ -1,6 +1,8 @@
 {
   "name": "scream-tools",
-  "owner": { "name": "SCREAM Tools contributors" },
+  "owner": {
+    "name": "SCREAM Tools contributors"
+  },
   "metadata": {
     "description": "Claude Code tools for FRC robot code teams."
   },
@@ -8,7 +10,7 @@
     {
       "name": "scream-tools",
       "source": "./plugins/scream-tools",
-      "description": "SCREAM Tools: Claude Code skills for FRC robot code. Includes /frc-visualize-code, which maps a WPILib Java project from Robot.java into an interactive HTML page and SVG diagrams."
+      "description": "SCREAM Tools: AI coding skills for FRC robot code. frc-visualize-code maps a WPILib Java project from Robot.java into an interactive HTML page and SVG diagrams; frc-code-review reviews WPILib Java robot code like a team mentor, in teacher and mentor modes."
     }
   ]
 }

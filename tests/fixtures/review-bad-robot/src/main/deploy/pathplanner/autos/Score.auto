@@ -1,0 +1,9 @@
+{
+  "version": "2025.0",
+<<<<<<< HEAD
+  "folder": "Comp",
+=======
+  "folder": "Practice",
+>>>>>>> feature/new-auto
+  "choreoAuto": false
+}

@@ -1,0 +1,19 @@
+package frc.robot;
+
+public final class Constants {
+  public static final class CanIds {
+    public static final int SHOOTER_LEADER = 10;
+    public static final int SHOOTER_FOLLOWER = 10; // planted: same ID as the leader
+    public static final int SHOOTER_ENCODER = 10; // fine: a CANcoder may share an ID with a motor
+    public static final int INTAKE = 11;
+    public static final int ARM = 12;
+    public static final int CLIMBER = 13;
+    public static final int FEEDER = 11; // fine: on the CANivore, not the roboRIO bus
+  }
+
+  public static final String CANIVORE = "canivore";
+
+  public enum RobotType { COMPBOT, PRACTICEBOT }
+
+  public static final RobotType ROBOT = RobotType.COMPBOT;
+}
