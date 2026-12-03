@@ -80,8 +80,9 @@ finding_list() {
     want && /"line": / { l = $0; sub(/.*"line": /, "", l); sub(/[^0-9].*/, "", l); print r " " f ":" l; want = 0 }
   ' | sort
 }
-expect() { # description, expected file, actual file
-  if diff "$2" "$3" > "$work/diff.txt"; then pass=$((pass + 1)); else
+expect() { # description, expected file, actual file (line endings ignored: Windows checks out CRLF)
+  tr -d '\r' < "$2" > "$work/want.txt"; tr -d '\r' < "$3" > "$work/got.txt"
+  if diff "$work/want.txt" "$work/got.txt" > "$work/diff.txt"; then pass=$((pass + 1)); else
     fail=$((fail + 1)); echo "FAIL: $1"; sed 's/^/      /' "$work/diff.txt"; fi
 }
 expect_code() { # description, expected exit code, command...
