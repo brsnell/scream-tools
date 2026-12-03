@@ -26,13 +26,33 @@ Commands v2 (`edu.wpi.first.wpilibj2.command`) through 2026; 2027 moves WPILib t
 | `call whileActiveContinuous` | edu.wpi.first.wpilibj2 | 2023 | 2024 | `whileTrue(command.repeatedly())` |
 | `call whileActiveOnce` | edu.wpi.first.wpilibj2 | 2023 | 2024 | `whileTrue(...)` |
 | `call toggleWhenActive` | edu.wpi.first.wpilibj2 | 2023 | 2024 | `toggleOnTrue(...)` |
-| `type PIDCommand` | edu.wpi.first.wpilibj2 | 2025 | — | a `PIDController` in the subsystem and a `run(...)` command |
-| `type ProfiledPIDCommand` | edu.wpi.first.wpilibj2 | 2025 | — | a `ProfiledPIDController` in the subsystem and a `run(...)` command |
-| `type PIDSubsystem` | edu.wpi.first.wpilibj2 | 2025 | — | `SubsystemBase` with a `PIDController` field |
-| `type ProfiledPIDSubsystem` | edu.wpi.first.wpilibj2 | 2025 | — | `SubsystemBase` with a `ProfiledPIDController` field |
-| `type TrapezoidProfileCommand` | edu.wpi.first.wpilibj2 | 2025 | — | a `TrapezoidProfile` in the subsystem and a `run(...)` command |
-| `type TrapezoidProfileSubsystem` | edu.wpi.first.wpilibj2 | 2025 | — | `SubsystemBase` with a `TrapezoidProfile` field |
-| `type RamseteController` | edu.wpi.first.math | 2025 | — | `LTVUnicycleController` |
-| `type RamseteCommand` | edu.wpi.first.wpilibj2 | 2025 | — | `LTVUnicycleController` in a `run(...)` command, or a path library |
-| `type MotorControllerGroup` | edu.wpi.first.wpilibj | 2024 | — | `addFollower(...)` on the leading PWM motor controller, or the vendor's follower mode |
+| `type PIDCommand` | edu.wpi.first.wpilibj2 | 2025 | 2027 | a `PIDController` in the subsystem and a `run(...)` command |
+| `type ProfiledPIDCommand` | edu.wpi.first.wpilibj2 | 2025 | 2027 | a `ProfiledPIDController` in the subsystem and a `run(...)` command |
+| `type PIDSubsystem` | edu.wpi.first.wpilibj2 | 2025 | 2027 | `SubsystemBase` with a `PIDController` field |
+| `type ProfiledPIDSubsystem` | edu.wpi.first.wpilibj2 | 2025 | 2027 | `SubsystemBase` with a `ProfiledPIDController` field |
+| `type TrapezoidProfileCommand` | edu.wpi.first.wpilibj2 | 2025 | 2027 | a `TrapezoidProfile` in the subsystem and a `run(...)` command |
+| `type TrapezoidProfileSubsystem` | edu.wpi.first.wpilibj2 | 2025 | 2027 | `SubsystemBase` with a `TrapezoidProfile` field |
+| `type RamseteController` | edu.wpi.first.math | 2025 | 2027 | `LTVUnicycleController` |
+| `type RamseteCommand` | edu.wpi.first.wpilibj2 | — | 2027 | `LTVUnicycleController` in a `run(...)` command, or a path library |
+| `type MecanumControllerCommand` | edu.wpi.first.wpilibj2 | — | 2027 | a path library (PathPlanner, Choreo), or the controllers in a `run(...)` command |
+| `type SwerveControllerCommand` | edu.wpi.first.wpilibj2 | — | 2027 | a path library (PathPlanner, Choreo), or the controllers in a `run(...)` command |
+| `type MotorControllerGroup` | edu.wpi.first.wpilibj | 2024 | 2027 | `addFollower(...)` on the leading PWM motor controller, or the vendor's follower mode |
 | `import edu.wpi.first.wpilibj.interfaces.Gyro` | — | 2024 | 2025 | the gyro's own class, and `getRotation2d()` |
+
+## Sources
+
+Checked 2026-12-03 against WPILib's yearly changelogs and its removed-features page:
+[New for 2024](https://docs.wpilib.org/en/2024/docs/yearly-overview/yearly-changelog.html),
+[New for 2025](https://docs.wpilib.org/en/2025/docs/yearly-overview/yearly-changelog.html),
+[New for 2027](https://docs.wpilib.org/en/latest/docs/yearly-overview/yearly-changelog.html),
+[Removed features](https://docs.wpilib.org/en/latest/docs/yearly-overview/removed-features.html),
+and the [Java deprecated list](https://github.wpilib.org/allwpilib/docs/release/java/deprecated-list.html).
+
+- Confirmed: `CommandBase` merged into `Command` in 2024 and removed in 2025; the `Gyro` interface
+  removed in 2025; the PID, ProfiledPID and TrapezoidProfile commands and subsystems and
+  `RamseteController` deprecated in 2025; those, `RamseteCommand`, `MecanumControllerCommand`,
+  `SwerveControllerCommand` and `MotorControllerGroup` removed in 2027.
+- Not confirmed from a primary source in this check: the years for the old `Trigger`/`Button`
+  binding methods, `PerpetualCommand`, `withInterrupt` and `CommandGroupBase` (deprecated 2023,
+  removed 2024), and whether `RamseteCommand` was itself marked deprecated before 2027 (listed
+  with no deprecation year, so it is reported only from 2027).

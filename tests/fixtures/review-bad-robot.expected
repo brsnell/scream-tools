@@ -1,5 +1,6 @@
 API-DEPRECATED src/main/java/frc/robot/subsystems/ArmIOReal.java:12
 API-DEPRECATED src/main/java/frc/robot/subsystems/OldHopper.java:12
+API-DEPRECATED src/main/java/frc/robot/subsystems/OldHopper.java:16
 API-DEPRECATED src/main/java/frc/robot/subsystems/OldHopper.java:20
 API-DEPRECATED src/main/java/frc/robot/subsystems/OldHopper.java:3
 BIND-DUP src/main/java/frc/robot/RobotContainer.java:34
