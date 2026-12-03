@@ -95,6 +95,12 @@ expect_code() { # description, expected exit code, command...
 bad="$fixtures/review-bad-robot"
 "$review" --project "$bad" --out "$work/bad.json" 2> "$work/bad.log" || {
   echo "FAIL: review scan exited non-zero"; cat "$work/bad.log"; exit 1; }
+manifest="$repo/plugins/scream-tools/.claude-plugin/plugin.json"
+version=$(sed -n 's/^  "version": "\([^"]*\)",$/\1/p' "$manifest")
+check "review: scan banner uses the plugin version" "$work/bad.log" "frc-code-review $version:"
+check "review: JSON uses the plugin version" "$work/bad.json" "\"tool\": \"frc-code-review $version\""
+"$review" --version > "$work/version.txt"
+check "review: --version uses the plugin version" "$work/version.txt" "frc-code-review $version"
 finding_list "$work/bad.json" > "$work/bad.txt"
 expect "review: every planted problem found, nothing else" "$fixtures/review-bad-robot.expected" "$work/bad.txt"
 "$review" --project "$bad" --out "$work/bad2.json" 2> /dev/null

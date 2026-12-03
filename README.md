@@ -134,6 +134,9 @@ Run the scan on its own:
 path/to/scream-tools/plugins/scream-tools/skills/frc-code-review/scripts/run.sh --project . --out findings.json
 ```
 
+Use `--version` to print the release from the installed plugin manifest. When you copy the skill
+folder by itself, the scanner labels it `frc-code-review (standalone)`.
+
 Options: `--ref <branch>` reviews a branch without checking it out, `--files <paths...>` limits the
 findings to those files. Exit codes: `0` done · `2` bad arguments, no Java sources or unknown ref ·
 `4` no JDK 17+ · `5` not a Java robot project.

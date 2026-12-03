@@ -39,7 +39,20 @@ import javax.tools.*;
 
 public class FrcReview extends RobotModel {
 
-  static final String VERSION = "1.5.0";
+  static String toolLabel = "frc-code-review (standalone)";
+
+  static String toolLabel(Path bundledReferences) throws IOException {
+    if (bundledReferences == null) return toolLabel;
+    Path skills = bundledReferences.getParent().getParent();
+    Path plugin = skills == null ? null : skills.getParent();
+    if (plugin == null) return toolLabel;
+    Path manifest = plugin.resolve(".claude-plugin/plugin.json");
+    if (!Files.exists(manifest)) return toolLabel;
+    Matcher version = Pattern.compile("\"version\"\\s*:\\s*\"([^\"]+)\"")
+        .matcher(Files.readString(manifest));
+    if (!version.find()) throw new IOException("Missing version in " + manifest);
+    return "frc-code-review " + version.group(1);
+  }
 
   // ---------------------------------------------------------------------------------------------
   // Rules
@@ -132,10 +145,12 @@ public class FrcReview extends RobotModel {
   }
 
   public static void main(String[] args) throws Exception {
+    Path bundledReferences = defaultReferences();
     Path project = Paths.get(".");
     Path out = null;
     String ref = null;
     String base = null;
+    boolean versionOnly = false;
     List<String> only = new ArrayList<>();
     for (int i = 0; i < args.length; i++) {
       switch (args[i]) {
@@ -147,10 +162,7 @@ public class FrcReview extends RobotModel {
         case "--files" -> {
           while (i + 1 < args.length && !args[i + 1].startsWith("--")) only.add(args[++i]);
         }
-        case "--version" -> {
-          System.out.println("frc-code-review " + VERSION);
-          return;
-        }
+        case "--version" -> versionOnly = true;
         case "-h", "--help" -> {
           System.out.println(
               "usage: java FrcReview.java [--project DIR] [--ref REF] [--base REF] [--files F...] [--out FILE]\n"
@@ -175,7 +187,12 @@ public class FrcReview extends RobotModel {
         }
       }
     }
-    if (referencesDir == null) referencesDir = defaultReferences();
+    if (referencesDir == null) referencesDir = bundledReferences;
+    toolLabel = toolLabel(bundledReferences != null ? bundledReferences : referencesDir);
+    if (versionOnly) {
+      System.out.println(toolLabel);
+      return;
+    }
     project = project.toAbsolutePath().normalize();
     if (!Files.isDirectory(project)) {
       System.err.println("Not a folder: " + project);
@@ -257,7 +274,7 @@ public class FrcReview extends RobotModel {
         .thenComparing(f -> f.file).thenComparingInt(f -> f.line).thenComparing(f -> f.rule));
 
     Map<String, Object> json = new LinkedHashMap<>();
-    json.put("tool", "frc-code-review " + VERSION);
+    json.put("tool", toolLabel);
     json.put("project", meta(originalProject, ref, root));
     json.put("teamRules", settings);
     if (diff != null) json.put("behaviorDiff", diff);
@@ -282,7 +299,7 @@ public class FrcReview extends RobotModel {
     } else {
       System.out.print(text);
     }
-    System.err.println("frc-code-review " + VERSION + ": " + shown.size() + " finding(s) ("
+    System.err.println(toolLabel + ": " + shown.size() + " finding(s) ("
         + summary.get("must-fix") + " must-fix, " + summary.get("should-fix") + " should-fix), "
         + warnings.size() + " warning(s)"
         + (diff != null ? "; " + ((Map<?, ?>) diff.get("summary")).get("total") + " behavior change(s) since " + base : "")
@@ -2387,10 +2404,10 @@ public class FrcReview extends RobotModel {
       if (args.isPresent())
         for (String a : args.get())
           if (a.endsWith("FrcReview.java")) {
-            Path p = Paths.get(a).toAbsolutePath().getParent();
+            Path p = Paths.get(a).toRealPath().getParent();
             if (p != null && p.getParent() != null) return p.getParent().resolve("references");
           }
-    } catch (RuntimeException e) {
+    } catch (IOException | RuntimeException e) {
       // No process information on this platform: the caller warns.
     }
     return null;
