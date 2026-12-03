@@ -89,7 +89,7 @@ claude -p "/frc-code-review teacher --non-interactive src/main/java/frc/robot/su
 | Mode | For | What you get |
 | --- | --- | --- |
 | **Teacher** | A student, on their own code | It asks what the code should do, picks the two or three most important problems, asks a question that leads to each one, and lets the student make the fix. Ends with what they did well. |
-| **Mentor** | A mentor or software lead | A written review: what the change does on the robot, then must-fix, should-fix, small things, what was done well, and scan leads it checked and dropped. |
+| **Mentor** | A mentor or software lead | A written review with a short summary, then what the change does on the robot, then must-fix, should-fix, small things, what was done well, and scan leads it checked and dropped. |
 
 ### The scan
 
@@ -125,7 +125,7 @@ AI runs the review. The AI then confirms each one in the code before reporting i
 With `--base <ref>` (used automatically when reviewing a branch or pull request in mentor mode), the
 scan also lists what changes on the robot: button bindings, default commands, CAN devices,
 subsystems, changed constants (gains, current limits, soft limits and speeds first) and autos.
-The report shows this first, because it is what drivers and mentors most need to know before a merge.
+The mentor report groups these changes immediately after the summary.
 
 Findings in vendor helper files copied into a project unchanged (`LimelightHelpers.java`) are left
 out, with a warning.
@@ -146,8 +146,9 @@ path/to/scream-tools/plugins/scream-tools/skills/frc-code-review/scripts/run.sh 
 Use `--version` to print the release from the installed plugin manifest. When you copy the skill
 folder by itself, the scanner labels it `frc-code-review (standalone)`.
 
-`--ref <branch>` reviews a branch without checking it out. `--files` limits findings to the selected
-project-relative Java source paths. Pass separate arguments (`--files a.java b.java`) or a
+`--ref <branch>` reviews a branch without checking it out. `--files` scopes Java findings to the selected
+project-relative paths and related Java locations. Project-file findings (including vendordep season
+mismatches) are always reported. Build files and vendordep JSON are accepted paths. Pass separate arguments (`--files a.java b.java`) or a
 comma-separated list (`--files a.java,b.java`). Unmatched paths appear on stderr and in the JSON
 warnings. If no paths match, the scanner writes a JSON error and exits with code `2`.
 

@@ -174,7 +174,7 @@ public class FrcReview extends RobotModel {
             }
           }
           if (only.size() == before) {
-            System.err.println("--files requires at least one project Java source path.");
+            System.err.println("--files requires at least one project file path.");
             System.exit(2);
           }
         }
@@ -188,9 +188,9 @@ public class FrcReview extends RobotModel {
                   + "  --base     also report what the robot does differently from this ref\n"
                   + "             (bindings, default commands, CAN IDs, subsystems, constants,\n"
                   + "             autos), as behaviorDiff in the JSON\n"
-                  + "  --files    report findings only for these files (paths relative to the\n"
+                  + "  --files    scope Java findings to these files (paths relative to the\n"
                   + "             project, as separate arguments or a comma-separated list)\n"
-                  + "             unmatched paths are reported; no matches exits with code 2\n"
+                  + "             project-file findings are always included; no matches exits with code 2\n"
                   + "  --out      write the JSON here (default: print it)\n"
                   + "  --references  the skill's references folder, for the season API rules\n"
                   + "             (default: ../references next to this script)\n"
@@ -241,9 +241,10 @@ public class FrcReview extends RobotModel {
     // Java only.
     List<String> otherLanguages = otherLanguages();
     List<Path> files = findSources();
-    Set<String> selected = selectSources(files, only);
+    List<Path> markerFiles = mergeMarkerFiles();
+    Set<String> selected = selectFiles(files, markerFiles, only);
     if (!only.isEmpty() && selected.isEmpty()) {
-      String error = "--files did not match any project Java source files.";
+      String error = "--files did not match any reviewed project files.";
       System.err.println(error);
       Map<String, Object> json = new LinkedHashMap<>();
       json.put("error", error);
@@ -291,7 +292,7 @@ public class FrcReview extends RobotModel {
     checkPhoenixVelocity();
     checkApis();
     checkEmptyCatch();
-    checkMergeMarkers();
+    checkMergeMarkers(markerFiles);
     checkVendordeps();
 
     dropVendored();
@@ -507,18 +508,19 @@ public class FrcReview extends RobotModel {
           + " helper file copied into the project, not the team's own code.");
   }
 
-  Set<String> selectSources(List<Path> files, List<String> only) {
+  Set<String> selectFiles(List<Path> files, List<Path> markerFiles, List<String> only) {
     if (only.isEmpty()) return Set.of();
-    Set<String> sources = files.stream()
+    Set<String> reviewed = Stream.concat(files.stream(),
+        markerFiles.stream().filter(p -> !p.toString().endsWith(".java")))
         .map(p -> normalizePath(projectDir.relativize(p).toString()))
         .collect(Collectors.toSet());
     Set<String> selected = new HashSet<>();
     for (String path : new LinkedHashSet<>(only)) {
       String normalized = normalizePath(path);
-      if (sources.contains(normalized)) {
+      if (reviewed.contains(normalized)) {
         selected.add(normalized);
       } else {
-        String warning = "--files path does not match any project Java source: " + path;
+        String warning = "--files path does not match a reviewed project file: " + path;
         warnings.add(warning);
         System.err.println(warning);
       }
@@ -529,11 +531,15 @@ public class FrcReview extends RobotModel {
   List<Finding> filter(Set<String> keep) {
     if (keep.isEmpty()) return new ArrayList<>(findings);
     List<Finding> out = new ArrayList<>();
+    Set<String> omitted = new TreeSet<>();
     for (Finding f : findings) {
-      boolean hit = keep.contains(f.file);
+      boolean hit = !f.file.endsWith(".java") || keep.contains(f.file);
       for (Map<String, Object> r : f.related) hit |= keep.contains(String.valueOf(r.get("file")));
       if (hit) out.add(f);
+      else omitted.add(f.rule);
     }
+    if (!omitted.isEmpty())
+      warnings.add("Java findings outside --files: " + String.join(", ", omitted) + ".");
     return out;
   }
 
@@ -3001,9 +3007,9 @@ public class FrcReview extends RobotModel {
   // MERGE-MARKER
   // ---------------------------------------------------------------------------------------------
 
-  void checkMergeMarkers() {
+  List<Path> mergeMarkerFiles() {
     List<Path> candidates = new ArrayList<>();
-    for (String f : List.of("build.gradle", "build.gradle.kts", "settings.gradle")) {
+    for (String f : List.of("build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts")) {
       Path p = projectDir.resolve(f);
       if (Files.isRegularFile(p)) candidates.add(p);
     }
@@ -3017,6 +3023,10 @@ public class FrcReview extends RobotModel {
       } catch (IOException ignored) {
       }
     }
+    return candidates;
+  }
+
+  void checkMergeMarkers(List<Path> candidates) {
     Pattern start = Pattern.compile("^<{7}( .*)?$");
     for (Path p : candidates) {
       List<String> lines;
