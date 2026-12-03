@@ -99,10 +99,16 @@ AI runs the review. The AI then confirms each one in the code before reporting i
 | `BIND-DUP` | The same button bound the same way twice |
 | `CMD-NO-REQUIREMENT` | A command that drives a subsystem without requiring it: `Commands.run(...)` or `new RunCommand(...)` without the subsystem, or a `Command` class missing `addRequirements` |
 | `CMD-NEVER-ENDS` | A command bound with `onTrue` that never ends (`run(...)`, no `isFinished()`, `isFinished()` returning `false`), followed through the methods that build it |
+| `LOOP-ALLOC` | Hardware or stateful objects (`PIDController`, filters, profiles, `Timer`) created every loop. Phoenix 6 control requests and collections created every loop are a small thing, one finding per method |
+| `MOTOR-SET-IN-PERIODIC` | A subsystem's `periodic()` sets a motor output, directly or through its own methods and IO layer. State-machine subsystems can turn this off in their team rules |
+| `FLOAT-EQ` | A sensor reading or calculation compared with `==` or `!=` (comparisons with exactly zero are low confidence; deliberate change checks on tuning values are not reported) |
 | `MOTOR-NO-CURRENT-LIMIT` | A class whose motor controllers get no current limit, there or in the config and constants it applies. Generated swerve code and simulation classes are skipped |
 | `SWALLOWED-EXCEPTION` | Empty `catch` blocks |
 | `MERGE-MARKER` | Leftover `<<<<<<<` merge-conflict markers, including in PathPlanner files |
 | `VENDOR-MISMATCH` | Vendordeps from a different season than GradleRIO |
+
+Findings in vendor helper files copied into a project unchanged (`LimelightHelpers.java`) are left
+out, with a warning.
 
 It never builds, deploys or changes your code, and never switches your branch: to review another
 branch or a pull request it reads that version with `git archive`.
