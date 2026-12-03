@@ -118,8 +118,10 @@ check "review: run(...) commands without a stop are grouped per class" "$work/ba
   '3 run(...) commands in RobotContainer'
 check "review: removed APIs from one library are one must-fix finding" "$work/bad.json" \
   '5 APIs used here were removed, so this code will not build for season 2026'
-check "review: a deprecated API names its replacement" "$work/bad.json" \
-  'LoggedDashboardNumber is deprecated since 2025 and will be removed in a later season. Use instead: LoggedNetworkNumber'
+check "review: a removed API names its replacement" "$work/bad.json" \
+  'LoggedDashboardNumber was removed in 2026, so this code will not build for season 2026. Use instead: LoggedNetworkNumber'
+check "review: a deprecated API names its removal year when known" "$work/bad.json" \
+  'PIDCommand is deprecated since 2025 and is removed in 2027'
 check "review: degrees passed where radians are needed" "$work/bad.json" \
   'tan(launchAngleDegrees) needs radians'
 check "review: degrees and radians combined" "$work/bad.json" \

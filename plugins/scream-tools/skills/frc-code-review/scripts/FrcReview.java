@@ -2546,13 +2546,15 @@ public class FrcReview extends RobotModel {
           ApiRule r = rs.get(0);
           msg.append(apiName(r)).append(removed ? " was removed in " + r.removed() + ", so this code will not build"
               + " for season " + season + "." : " is deprecated since " + r.deprecated()
-              + " and will be removed in a later season.").append(" Use instead: ").append(clean(r.instead())).append(".");
+              + (r.removed() != null ? " and is removed in " + r.removed() + "." : " and will be removed in a later season."))
+              .append(" Use instead: ").append(clean(r.instead())).append(".");
         } else {
           msg.append(rs.size()).append(removed ? " APIs used here were removed, so this code will not build for season "
-              + season + ":" : " APIs used here are deprecated and will be removed in a later season:");
+              + season + ":" : " APIs used here are deprecated, and will stop building once they are removed:");
           for (ApiRule r : rs)
             msg.append(" ").append(apiName(r)).append(" (").append(removed ? "removed " + r.removed()
-                : "deprecated " + r.deprecated()).append("; use ").append(clean(r.instead())).append(");");
+                : "deprecated " + r.deprecated() + (r.removed() != null ? ", removed " + r.removed() : ""))
+                .append("; use ").append(clean(r.instead())).append(");");
           msg.setLength(msg.length() - 1);
           msg.append(".");
         }
