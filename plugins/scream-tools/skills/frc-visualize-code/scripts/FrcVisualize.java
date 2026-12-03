@@ -392,8 +392,8 @@ public class FrcVisualize extends RobotModel {
       List<String> sup = new ArrayList<>();
       for (String n : concat(t.extendsNames, t.implementsNames)) sup.add(simpleOf(n));
       String k = t.kind.equals("class") ? "" : t.kind;
-      if (sup.isEmpty()) return k.isEmpty() ? "" : "«" + k + "»";
-      return (k.isEmpty() ? "" : k + " ") + "◁ " + String.join(", ", sup);
+      if (sup.isEmpty()) return k.isEmpty() ? "" : "\u00ab" + k + "\u00bb";
+      return (k.isEmpty() ? "" : k + " ") + "\u25c1 " + String.join(", ", sup);
     }
 
     double nodeWidth(TypeInfo t) {
@@ -689,7 +689,7 @@ public class FrcVisualize extends RobotModel {
     static String page(Map<String, Object> meta, String json, String archSvg, String fullSvg) {
       String title = "Robot code structure";
       String sub = "Team " + (String.valueOf(meta.get("teamNumber")).isEmpty() ? "?" : meta.get("teamNumber"))
-          + " · " + meta.get("name") + " · WPILib " + meta.get("wpilibVersion") + " · "
+          + " \u00b7 " + meta.get("name") + " \u00b7 WPILib " + meta.get("wpilibVersion") + " \u00b7 "
           + meta.get("commandFramework");
       return TEMPLATE.replace("%%TITLE%%", esc(title)).replace("%%SUB%%", esc(sub))
           .replace("%%ARCH%%", archSvg).replace("%%FULL%%", fullSvg)
@@ -766,7 +766,7 @@ public class FrcVisualize extends RobotModel {
               <button aria-pressed="true" data-view="arch">Architecture</button>
               <button aria-pressed="false" data-view="full">Everything</button>
             </span>
-            <span class="zoom"><button data-z="-1" aria-label="Zoom out">−</button> <button data-z="0">Fit</button> <button data-z="1" aria-label="Zoom in">+</button></span>
+            <span class="zoom"><button data-z="-1" aria-label="Zoom out">\u2212</button> <button data-z="0">Fit</button> <button data-z="1" aria-label="Zoom in">+</button></span>
             <span class="legend">
               <span><i class="sw" style="border-color:#0969da"></i>Robot</span>
               <span><i class="sw" style="border-color:#8250df"></i>Wiring</span>
@@ -774,7 +774,7 @@ public class FrcVisualize extends RobotModel {
               <span><i class="sw" style="border-color:#1a7f37"></i>Mechanisms</span>
               <span><i class="sw" style="border-color:#bf8700"></i>Constants</span>
               <span><i class="sw" style="border-color:#6e7781;border-style:dashed"></i>Library</span>
-              <span>◁ extends / implements · ◆ creates &amp; stores in a field (<code>= new X()</code>) · ◇ stores a reference in a field · <span style="color:#8250df">╌</span> passed in its constructor · ┈ creates · ⋯ refers to</span>
+              <span>\u25c1 extends / implements \u00b7 \u25c6 creates &amp; stores in a field (<code>= new X()</code>) \u00b7 \u25c7 stores a reference in a field \u00b7 <span style="color:#8250df">\u254c</span> passed in its constructor \u00b7 \u2508 creates \u00b7 \u22ef refers to</span>
             </span>
           </div>
           <div class="split">
@@ -864,12 +864,12 @@ public class FrcVisualize extends RobotModel {
           var nested=(view==="arch"?D.architectureView:D.fullView).foldedNestedTypes[id];
           if(nested&&nested.length)h+='<h3>Nested types</h3><ul>'+nested.map(function(n){return'<li><code>'+x(n)+'</code></li>';}).join("")+'</ul>';
           var bs=D.bindings.filter(function(b){return b.mechanisms.indexOf(id)>=0||b.declaredIn===id;});
-          if(bs.length)h+='<h3>Buttons that reach it</h3><ul>'+bs.map(function(b){return'<li><b>'+x(b.controller)+'</b> '+x(b.trigger)+' <span class="muted">'+x(b.binding)+'</span> → <code>'+x(b.command)+'</code></li>';}).join("")+'</ul>';
+          if(bs.length)h+='<h3>Buttons that reach it</h3><ul>'+bs.map(function(b){return'<li><b>'+x(b.controller)+'</b> '+x(b.trigger)+' <span class="muted">'+x(b.binding)+'</span> \u2192 <code>'+x(b.command)+'</code></li>';}).join("")+'</ul>';
           var ds=D.defaultCommands.filter(function(b){return b.mechanism===id;});
           if(ds.length)h+='<h3>Default command</h3><ul>'+ds.map(function(b){return'<li><code>'+x(b.command)+'</code> <span class="muted">('+x(b.file)+':'+b.line+')</span></li>';}).join("")+'</ul>';
           var cf=c.publicMethods.filter(function(m){return m.commandFactory;}), other=c.publicMethods.filter(function(m){return !m.commandFactory;});
           if(cf.length)h+='<h3>Command factories</h3><ul>'+cf.map(function(m){return'<li><code>'+x(m.name)+'()</code></li>';}).join("")+'</ul>';
-          if(other.length)h+='<h3>Other public methods</h3><ul>'+other.slice(0,40).map(function(m){return'<li><code>'+x(m.name)+'()</code> <span class="muted">'+x(m.returns)+'</span></li>';}).join("")+(other.length>40?'<li class="muted">… '+(other.length-40)+' more</li>':'')+'</ul>';
+          if(other.length)h+='<h3>Other public methods</h3><ul>'+other.slice(0,40).map(function(m){return'<li><code>'+x(m.name)+'()</code> <span class="muted">'+x(m.returns)+'</span></li>';}).join("")+(other.length>40?'<li class="muted">\u2026 '+(other.length-40)+' more</li>':'')+'</ul>';
           var fs=c.fields.filter(function(f){return !f.static;});
           if(fs.length)h+='<h3>Fields</h3><ul>'+fs.map(function(f){return'<li><code>'+x(f.name)+'</code> <span class="muted">'+(f.typeId?link(f.typeId):x(f.type))+'</span></li>';}).join("")+'</ul>';
           if(c.constantCount)h+='<h3>Constants</h3><p>'+c.constantCount+' static fields</p>';
@@ -880,7 +880,7 @@ public class FrcVisualize extends RobotModel {
         (function(){
           var b=document.getElementById("controlsBody"),h="";
           h+='<p class="note">Every trigger binding and default command found in the code reachable from <code>'+x(short(D.root))+'</code>. '+
-             '“Mechanisms” are the subsystems each command expression refers to — read from the source, following calls a few levels deep. '+
+             '\u201cMechanisms\u201d are the subsystems each command expression refers to \u2014 read from the source, following calls a few levels deep. '+
              'That is an estimate, not the command\\'s declared requirements: check the command itself before relying on it.</p>';
           if(D.controllers.length){h+='<h2 class="sec">Controllers</h2><table><thead><tr><th>Field</th><th>Type</th><th>Port</th><th>Declared in</th></tr></thead><tbody>'+
             D.controllers.map(function(c){return'<tr><td data-l="Field"><b>'+x(c.name)+'</b></td><td data-l="Type"><code>'+x(c.type)+'</code></td><td data-l="Port">'+x(c.port)+'</td><td data-l="Declared in">'+link(c.declaredIn)+'</td></tr>';}).join("")+'</tbody></table>';}
@@ -900,7 +900,7 @@ public class FrcVisualize extends RobotModel {
           if(!D.defaultCommands.length)h+='<p>No <code>setDefaultCommand</code> calls found.</p>';
           else h+='<table><thead><tr><th>Mechanism</th><th>Command</th><th>Also refers to</th><th>Where</th></tr></thead><tbody>'+
             D.defaultCommands.map(function(r){return'<tr><td data-l="Mechanism">'+(r.mechanism?link(r.mechanism):'<code>'+x(r.mechanismField)+'</code>')+'</td><td data-l="Command"><code>'+x(r.command)+'</code></td><td data-l="Also refers to">'+
-              (r.mechanisms.filter(function(m){return m!==r.mechanism;}).map(link).join(", ")||'<span class="muted">—</span>')+'</td><td data-l="Where"><span class="muted">'+x(r.file)+':'+r.line+'</span></td></tr>';}).join("")+'</tbody></table>';
+              (r.mechanisms.filter(function(m){return m!==r.mechanism;}).map(link).join(", ")||'<span class="muted">\u2014</span>')+'</td><td data-l="Where"><span class="muted">'+x(r.file)+':'+r.line+'</span></td></tr>';}).join("")+'</tbody></table>';
           b.innerHTML=h;
         })();
 
@@ -914,8 +914,8 @@ public class FrcVisualize extends RobotModel {
           if(D.warnings.length)h+='<h2 class="sec">Warnings</h2>'+D.warnings.map(function(w){return'<div class="warn">'+x(w)+'</div>';}).join("");
           h+='<h2 class="sec">How to read the map</h2><ul class="note">'+
             '<li>The map starts at <code>'+x(short(D.root))+'</code> and follows every class it refers to, then every class those refer to, and so on. Code nothing reaches is not shown.</li>'+
-            '<li><b>Architecture</b> hides constants, minor “uses” references and library internals. <b>Everything</b> shows every reachable class and reference.</li>'+
-            '<li>Nested classes are folded into the class that contains them (the “+N” badge).</li>'+
+            '<li><b>Architecture</b> hides constants, minor \u201cuses\u201d references and library internals. <b>Everything</b> shows every reachable class and reference.</li>'+
+            '<li>Nested classes are folded into the class that contains them (the \u201c+N\u201d badge).</li>'+
             '<li>Dashed outlines are library code that is in this repository as source (vendored or included builds). WPILib and vendor jars are not shown.</li>'+
             '<li>The tool reads source only. It never compiles or runs robot code, so anything decided at runtime (reflection, choosers, generated code) is invisible to it.</li></ul>';
           document.getElementById("aboutBody").innerHTML=h;
@@ -1040,7 +1040,7 @@ class RobotModel {
     }
     errorsPerFile.forEach((f, n) -> warnings.add("Parse errors in " + f + " (" + n
         + "). Results for that file may be incomplete; this JDK is "
-        + Runtime.version().feature() + " — newer Java syntax needs a newer JDK."));
+        + Runtime.version().feature() + " \u2014 newer Java syntax needs a newer JDK."));
     for (CompilationUnitTree cu : units) {
       sources.put(cu, cu.getSourceFile().getCharContent(true).toString());
       String pkg = cu.getPackageName() == null ? "" : cu.getPackageName().toString();
