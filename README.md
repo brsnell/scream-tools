@@ -1,11 +1,12 @@
 # SCREAM Tools
 
-Free, open-source [Claude Code](https://code.claude.com) tools for FRC robot programming teams.
-Use them, fork them, change them — they are MIT licensed.
+Free, open-source AI coding skills for FRC robot programming teams. Use them, fork them, change
+them — they are MIT licensed.
 
-Each tool runs **with Claude Code** as a slash command, or **without Claude Code** as a plain
-program — see [Use with Claude Code](#use-with-claude-code) and
-[Use without Claude Code](#use-without-claude-code).
+Each tool is an [Agent Skill](https://agentskills.io) that works in **Claude Code**, **OpenAI
+Codex** and **xAI Grok**, and also runs **without any AI** as a plain program — see
+[Use with Claude Code](#use-with-claude-code), [Use with Codex](#use-with-codex),
+[Use with Grok](#use-with-grok) and [Use without AI](#use-without-ai).
 
 | Tool | Slash command | What it does |
 | --- | --- | --- |
@@ -21,7 +22,7 @@ program — see [Use with Claude Code](#use-with-claude-code) and
 
 *Screenshots are of the small example robot in `tests/fixtures/v2-command-robot`.*
 
-Run it in your robot project, with or without Claude Code, and it writes `docs/projVisu/`:
+Run it in your robot project, with or without an AI agent, and it writes `docs/projVisu/`:
 
 | File | Contents |
 | --- | --- |
@@ -108,7 +109,37 @@ Copy `plugins/scream-tools/skills/frc-visualize-code/` into your robot project a
 
 ---
 
-## Use without Claude Code
+## Use with Codex
+
+Copy the skill folder into your robot project at `.agents/skills/frc-visualize-code/` (or into
+`~/.agents/skills/frc-visualize-code/` to have it in every project). From your robot project:
+
+```bash
+mkdir -p .agents/skills
+cp -r path/to/scream-tools/plugins/scream-tools/skills/frc-visualize-code .agents/skills/
+```
+
+Restart Codex, then ask for it by name with `$frc-visualize-code`, or pick it from `/skills`.
+
+## Use with Grok
+
+Grok reads skills from `.grok/skills/`, and also from `.claude/skills/` and `.agents/skills/`, so a
+copy made for Claude Code or Codex works as is. Otherwise copy the folder to
+`.grok/skills/frc-visualize-code/` in your robot project, then run `/frc-visualize-code`.
+
+Grok can also install plugins from Claude Code plugin marketplaces. This has not been tested with
+this repository yet:
+
+```bash
+grok plugin marketplace add brsnell/scream-tools
+grok plugin install scream-tools --trust
+```
+
+Use one install method per agent, or the skill may be listed twice.
+
+---
+
+## Use without AI
 
 The tool itself does not use AI. It is a plain Java program, so you can run it on any laptop or
 CI machine with no account, no API key and no internet connection.
@@ -163,7 +194,9 @@ private repository needs a paid GitHub plan.
 tests/run-tests.sh
 ```
 
-This runs the tool on the two fixture robots in `tests/fixtures/` (a Commands v2 robot on 2026
+This first runs `tests/check-skills.sh`, which checks that every skill follows the shared rules
+that keep it working in Claude Code, Codex and Grok (see [`AGENTS.md`](AGENTS.md)). It then runs
+the tool on the two fixture robots in `tests/fixtures/` (a Commands v2 robot on 2026
 package names and a Commands v3 robot on 2027 package names) and checks what it extracts. It also
 checks that output is identical across runs and that the page loads nothing from the network. CI
 runs the same tests on Linux, macOS and Windows with JDK 17, 21 and 25.

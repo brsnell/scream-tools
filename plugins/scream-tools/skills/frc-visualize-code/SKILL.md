@@ -25,17 +25,22 @@ accurately.
 
 ## Steps
 
-1. **Pick the project folder.** Use the first argument in `$ARGUMENTS` if it is a folder; otherwise
-   the current working directory. It should contain `build.gradle` (GradleRIO) and a
+1. **Pick the project folder.** Use the folder the user named, if any; otherwise the current working
+   directory. It should contain `build.gradle` (GradleRIO) and a
    `src/main/java` tree. If it does not look like a robot project, say so and ask before running.
-   Pass any `--out` or `--root` options from `$ARGUMENTS` through unchanged. The default output
+   Pass any `--out` or `--root` options the user gave through unchanged. The default output
    folder is `<project>/docs/projVisu`.
 
-2. **Run the tool** (it finds the WPILib JDK by itself; takes a few seconds):
+2. **Run the tool** (it finds the WPILib JDK by itself; takes a few seconds). The launcher is
+   `scripts/run.sh` in this skill's own folder, the folder that contains this `SKILL.md`. Run it by
+   that folder's absolute path, not relative to the robot project:
 
    ```bash
-   ${CLAUDE_SKILL_DIR}/scripts/run.sh --project "<project-folder>" [--out DIR] [--root CLASS]
+   <this-skill-folder>/scripts/run.sh --project "<project-folder>" [--out DIR] [--root CLASS]
    ```
+
+   If `bash` is not available (Windows without Git Bash), run the program directly with a JDK 17+:
+   `java <this-skill-folder>/scripts/FrcVisualize.java --project "<project-folder>"`.
 
    Exit codes: `0` done · `2` bad arguments or no Java sources · `3` no robot entry class found
    (ask the user which class is the entry point and rerun with `--root`) · `4` no JDK 17+ found
