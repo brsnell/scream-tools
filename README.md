@@ -11,6 +11,7 @@ Codex** and **xAI Grok**, and also runs **without any AI** as a plain program �
 | Tool | Slash command | What it does |
 | --- | --- | --- |
 | **frc-visualize-code** | `/frc-visualize-code` | Maps a WPILib Java robot project, starting from `Robot.java`, into an interactive HTML page and SVG diagrams: classes, mechanisms, commands, libraries, controller bindings and default commands. |
+| **frc-code-review** | `/frc-code-review` | Reviews WPILib Java robot code like a team mentor. **Teacher** mode reviews a student's code with them and lets them make the fixes; **mentor** mode gives a full ranked review of a branch, pull request or folder. Starts from a deterministic scan for problems such as blocking calls in the robot loop and duplicate CAN IDs. |
 
 ---
 
@@ -65,12 +66,64 @@ It reads source text only. It never compiles or runs robot code. So:
 - Libraries you pull in as jars (WPILib, vendor libraries) are not drawn; libraries whose source is
   in your repository are.
 
+## frc-code-review
+
+Reviews **Java** robot code (WPILib) the way a good software mentor does: it checks the code does
+what the mechanism should do, catches what would hurt the robot or lose a match, and explains each
+point in terms of what the robot would actually do. C++ and RobotPy robots are not supported.
+
+```
+/frc-code-review                      # teacher or mentor, chosen from what you ask
+/frc-code-review teacher src/main/java/frc/robot/subsystems/Intake.java
+/frc-code-review mentor my-feature-branch
+/frc-code-review mentor 42            # pull request 42 (uses gh when it is installed)
+```
+
+| Mode | For | What you get |
+| --- | --- | --- |
+| **Teacher** | A student, on their own code | It asks what the code should do, picks the two or three most important problems, asks a question that leads to each one, and lets the student make the fix. Ends with what they did well. |
+| **Mentor** | A mentor or software lead | A written review: what the change does on the robot, then must-fix, should-fix, small things, what was done well, and scan leads it checked and dropped. |
+
+### The scan
+
+Every review starts from a plain Java program (`scripts/FrcReview.java`) that reads the source,
+without compiling it, and lists likely problems. The same code always gives the same list, whichever
+AI runs the review. The AI then confirms each one in the code before reporting it.
+
+| Rule | Finds |
+| --- | --- |
+| `LOOP-BLOCK` | `Thread.sleep`, `Timer.delay` or a loop that waits on a sensor, on the robot's main thread, including through calls into other methods |
+| `LOOP-CONFIG` | Motor configuration (`getConfigurator().apply`, `configure`, `setSmartCurrentLimit`, ...) applied every loop |
+| `LOOP-PRINT` | `System.out.println` and friends every loop (medium confidence when inside an `if`, which may only print on a change) |
+| `CAN-DUP` | Two devices of the same kind with the same CAN ID on the same bus. Alternatives that never exist together are skipped: implementations of the same IO interface (real and sim), or classes created in different branches of a `switch` on the robot type |
+| `BIND-DUP` | The same button bound the same way twice |
+| `SWALLOWED-EXCEPTION` | Empty `catch` blocks |
+| `MERGE-MARKER` | Leftover `<<<<<<<` merge-conflict markers, including in PathPlanner files |
+| `VENDOR-MISMATCH` | Vendordeps from a different season than GradleRIO |
+
+It never builds, deploys or changes your code, and never switches your branch: to review another
+branch or a pull request it reads that version with `git archive`.
+
+**Team rules.** Put your team's conventions in a `Code review rules` section of your robot
+project's `AGENTS.md` or `CLAUDE.md`, where every agent already reads them. See
+[`references/team-rules.md`](plugins/scream-tools/skills/frc-code-review/references/team-rules.md).
+
+Run the scan on its own:
+
+```bash
+path/to/scream-tools/plugins/scream-tools/skills/frc-code-review/scripts/run.sh --project . --out findings.json
+```
+
+Options: `--ref <branch>` reviews a branch without checking it out, `--files <paths...>` limits the
+findings to those files. Exit codes: `0` done · `2` bad arguments, no Java sources or unknown ref ·
+`4` no JDK 17+ · `5` not a Java robot project.
+
 ## Requirements (both ways)
 
 - A **JDK 17 or newer**. The WPILib installer already gives you one. The launcher script looks for
   the WPILib JDK first (`~/wpilib/<year>/jdk`, `~/.local/share/wpilib/<year>/jdk`,
   `C:\Users\Public\wpilib\<year>\jdk`), then `JAVA_HOME`, then `java` on your `PATH`. Set
-  `FRC_VISUALIZE_JAVA` to force a specific `java`.
+  `FRC_VISUALIZE_JAVA` (or `FRC_REVIEW_JAVA` for frc-code-review) to force a specific `java`.
 - The JDK must be at least as new as the Java your robot code uses. WPILib's own JDK always is.
 - On Windows, run the launcher through Git Bash (Claude Code on Windows already uses it), or call
   `java` directly as shown below.
@@ -97,35 +150,40 @@ Then, in your robot project:
 
 ```
 /scream-tools:frc-visualize-code
+/scream-tools:frc-code-review
 ```
 
-Plugin skills are namespaced by the plugin name. Claude Code may also accept the short form
-`/frc-visualize-code` when nothing else has that name.
+Plugin skills are namespaced by the plugin name. Claude Code may also accept the short forms
+`/frc-visualize-code` and `/frc-code-review` when nothing else has those names.
 
-### Or copy the skill into one project
+### Or copy the skills into one project
 
-Copy `plugins/scream-tools/skills/frc-visualize-code/` into your robot project at
-`.claude/skills/frc-visualize-code/`. It then runs as `/frc-visualize-code`.
+Copy the folders you want from `plugins/scream-tools/skills/` into your robot project under
+`.claude/skills/` (for example `.claude/skills/frc-code-review/`). They then run as
+`/frc-visualize-code` and `/frc-code-review`.
 
 ---
 
 ## Use with Codex
 
-Copy the skill folder into your robot project at `.agents/skills/frc-visualize-code/` (or into
-`~/.agents/skills/frc-visualize-code/` to have it in every project). From your robot project:
+Copy the skill folders into your robot project under `.agents/skills/` (or into
+`~/.agents/skills/` to have them in every project). From your robot project:
 
 ```bash
 mkdir -p .agents/skills
 cp -r path/to/scream-tools/plugins/scream-tools/skills/frc-visualize-code .agents/skills/
+cp -r path/to/scream-tools/plugins/scream-tools/skills/frc-code-review .agents/skills/
 ```
 
-Restart Codex, then ask for it by name with `$frc-visualize-code`, or pick it from `/skills`.
+Restart Codex, then ask for a skill by name with `$frc-visualize-code` or `$frc-code-review`, or
+pick it from `/skills`.
 
 ## Use with Grok
 
 Grok reads skills from `.grok/skills/`, and also from `.claude/skills/` and `.agents/skills/`, so a
-copy made for Claude Code or Codex works as is. Otherwise copy the folder to
-`.grok/skills/frc-visualize-code/` in your robot project, then run `/frc-visualize-code`.
+copy made for Claude Code or Codex works as is. Otherwise copy the folders to `.grok/skills/` in
+your robot project (for example `.grok/skills/frc-code-review/`), then run `/frc-visualize-code` or
+`/frc-code-review`.
 
 Grok can also install plugins from Claude Code plugin marketplaces. This has not been tested with
 this repository yet:
@@ -195,11 +253,20 @@ tests/run-tests.sh
 ```
 
 This first runs `tests/check-skills.sh`, which checks that every skill follows the shared rules
-that keep it working in Claude Code, Codex and Grok (see [`AGENTS.md`](AGENTS.md)). It then runs
-the tool on the two fixture robots in `tests/fixtures/` (a Commands v2 robot on 2026
-package names and a Commands v3 robot on 2027 package names) and checks what it extracts. It also
-checks that output is identical across runs and that the page loads nothing from the network. CI
-runs the same tests on Linux, macOS and Windows with JDK 17, 21 and 25.
+that keep it working in Claude Code, Codex and Grok (see [`AGENTS.md`](AGENTS.md)), and
+`tests/check-shared-model.sh`, which checks that both tools carry an identical copy of the code that
+reads a robot project (the block between the `SHARED ROBOT MODEL` markers; edit both copies
+together).
+
+It then runs frc-visualize-code on the two fixture robots in `tests/fixtures/` (a Commands v2 robot
+on 2026 package names and a Commands v3 robot on 2027 package names) and checks what it extracts,
+that output is identical across runs, and that the page loads nothing from the network.
+
+For frc-code-review it scans `tests/fixtures/review-bad-robot`, which has one planted problem per
+rule next to look-alike code that must not be flagged, and compares the result with
+`tests/fixtures/review-bad-robot.expected` exactly. It also checks that the clean fixtures give no
+findings, and tests `--files`, `--ref`, team rules and the Java-only check. CI runs the same tests
+on Linux, macOS and Windows with JDK 17, 21 and 25.
 
 Contributions are welcome. If the tool misreads your team's code, a pull request that adds a small
 fixture reproducing it is the most useful thing you can send.

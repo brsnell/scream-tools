@@ -53,6 +53,13 @@ tests/run-tests.sh      # full tests (needs a JDK 17+)
 - Grok: it reads `.claude/skills/` and `.agents/skills/`, so either copy works; its own folder is
   `.grok/skills/<name>/`.
 
+## Shared robot model
+
+`FrcVisualize.java` and `FrcReview.java` each hold an identical copy of the parser and robot model,
+between `// BEGIN SHARED ROBOT MODEL` and `// END SHARED ROBOT MODEL`, so each skill stays a single
+file with no dependency on the other. Change both copies together; `tests/check-shared-model.sh`
+(run by `tests/run-tests.sh`) fails if they differ.
+
 ## Other rules
 
 - Never edit a team's robot source code from a skill unless that skill exists to do so.

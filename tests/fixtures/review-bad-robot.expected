@@ -1,0 +1,13 @@
+BIND-DUP src/main/java/frc/robot/RobotContainer.java:32
+CAN-DUP src/main/java/frc/robot/subsystems/Shooter.java:13
+LOOP-BLOCK src/main/java/frc/robot/Robot.java:32
+LOOP-BLOCK src/main/java/frc/robot/subsystems/Intake.java:26
+LOOP-BLOCK src/main/java/frc/robot/subsystems/Intake.java:36
+LOOP-CONFIG src/main/java/frc/robot/subsystems/ArmIOReal.java:12
+LOOP-CONFIG src/main/java/frc/robot/subsystems/Shooter.java:34
+LOOP-PRINT src/main/java/frc/robot/subsystems/Intake.java:19
+LOOP-PRINT src/main/java/frc/robot/subsystems/Shooter.java:40
+LOOP-PRINT src/main/java/frc/robot/subsystems/Shooter.java:43
+MERGE-MARKER src/main/deploy/pathplanner/autos/Score.auto:3
+SWALLOWED-EXCEPTION src/main/java/frc/robot/subsystems/Intake.java:44
+VENDOR-MISMATCH vendordeps/REVLib.json:1

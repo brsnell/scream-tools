@@ -11,6 +11,8 @@ trap 'rm -rf "$work"' EXIT
 
 # Every skill must stay usable in Claude Code, Codex and Grok (rules in AGENTS.md).
 "$repo/tests/check-skills.sh"
+# Both tools must read robot projects the same way.
+"$repo/tests/check-shared-model.sh"
 
 pass=0
 fail=0
@@ -64,6 +66,96 @@ check "v3 face button hint" "$j" '"triggerHint": "faceDown = south face button (
 check "v3 port from same-class constant" "$j" '"port": "0"'
 check "v3 superstructure command reaches both mechanisms" "$j" '"Superstructure.scoreHigh"'
 check "v3 default command set inside the mechanism" "$j" '"mechanism": "org.example.robot.mechanisms.Shooter"'
+
+# ---------------------------------------------------------------------------------------------
+# frc-code-review scan
+# ---------------------------------------------------------------------------------------------
+review="$repo/plugins/scream-tools/skills/frc-code-review/scripts/run.sh"
+
+# Prints "RULE file:line" for each finding in a findings JSON (not the related locations).
+finding_list() {
+  tr -d '\r' < "$1" | awk '
+    /"rule": "/ { r = $0; sub(/.*"rule": "/, "", r); sub(/".*/, "", r); want = 1; next }
+    want && /"file": "/ { f = $0; sub(/.*"file": "/, "", f); sub(/".*/, "", f); next }
+    want && /"line": / { l = $0; sub(/.*"line": /, "", l); sub(/[^0-9].*/, "", l); print r " " f ":" l; want = 0 }
+  ' | sort
+}
+expect() { # description, expected file, actual file
+  if diff "$2" "$3" > "$work/diff.txt"; then pass=$((pass + 1)); else
+    fail=$((fail + 1)); echo "FAIL: $1"; sed 's/^/      /' "$work/diff.txt"; fi
+}
+expect_code() { # description, expected exit code, command...
+  local want="$2"; shift 2
+  set +e; "$@" > "$work/out.txt" 2>&1; local got=$?; set -e
+  if [ "$got" -eq "$want" ]; then pass=$((pass + 1)); else
+    fail=$((fail + 1)); echo "FAIL: $1 (exit $got, expected $want)"; sed 's/^/      /' "$work/out.txt"; fi
+}
+
+bad="$fixtures/review-bad-robot"
+"$review" --project "$bad" --out "$work/bad.json" 2> "$work/bad.log" || {
+  echo "FAIL: review scan exited non-zero"; cat "$work/bad.log"; exit 1; }
+finding_list "$work/bad.json" > "$work/bad.txt"
+expect "review: every planted problem found, nothing else" "$fixtures/review-bad-robot.expected" "$work/bad.txt"
+"$review" --project "$bad" --out "$work/bad2.json" 2> /dev/null
+if cmp -s "$work/bad.json" "$work/bad2.json"; then pass=$((pass + 1)); else
+  fail=$((fail + 1)); echo "FAIL: review output differs between two runs"; fi
+check "review: season read" "$work/bad.json" '"season": "2026"'
+check "review: related location for a call chain" "$work/bad.json" '"note": "called from Shooter.periodic"'
+check "review: alternative IO classes sharing a CAN ID are not reported" "$work/bad.json" \
+  'shared only by alternative implementations'
+# A print inside an if (printed only on a change) is a medium-confidence lead, not a high one.
+if python3 - "$work/bad.json" <<'PY' 2>/dev/null || jq -e '[.findings[] | select(.rule == "LOOP-PRINT")
+    | {(.line|tostring): .confidence}] | add | .["43"] == "medium" and .["40"] == "high"' "$work/bad.json" > /dev/null 2>&1
+import json, sys
+c = {f["line"]: f["confidence"] for f in json.load(open(sys.argv[1]))["findings"] if f["rule"] == "LOOP-PRINT"}
+sys.exit(0 if c.get(43) == "medium" and c.get(40) == "high" else 1)
+PY
+then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: review: guarded print should be medium confidence"; fi
+
+for fx in v2-command-robot v3-mechanism-robot; do
+  "$review" --project "$fixtures/$fx" --out "$work/clean-$fx.json" 2> /dev/null
+  finding_list "$work/clean-$fx.json" > "$work/clean-$fx.txt"
+  expect "review: clean fixture $fx has no findings" /dev/null "$work/clean-$fx.txt"
+done
+
+# --files keeps findings in (or reached from) the named files only.
+"$review" --project "$bad" --files src/main/java/frc/robot/subsystems/Shooter.java \
+  --out "$work/files.json" 2> /dev/null
+finding_list "$work/files.json" > "$work/files.txt"
+grep 'Shooter.java' "$fixtures/review-bad-robot.expected" > "$work/files.expected"
+expect "review: --files limits findings" "$work/files.expected" "$work/files.txt"
+
+# Team rules from AGENTS.md / CLAUDE.md; AGENTS.md wins on a conflict.
+cp -R "$bad" "$work/team"
+printf '# Team\n\n## Code review rules\n\n```scream-review\nignore: LOOP-PRINT\nraise: SWALLOWED-EXCEPTION\n```\n' > "$work/team/AGENTS.md"
+printf '# Team\n\n```scream-review\nignore: BIND-DUP\n```\n' > "$work/team/CLAUDE.md"
+"$review" --project "$work/team" --out "$work/team.json" 2> /dev/null
+finding_list "$work/team.json" > "$work/team.txt"
+grep -v '^LOOP-PRINT ' "$fixtures/review-bad-robot.expected" > "$work/team.expected"
+expect "review: team rules ignore a rule (AGENTS.md wins over CLAUDE.md)" "$work/team.expected" "$work/team.txt"
+check "review: team rules raise a rule" "$work/team.json" 'Raised to must-fix by the team'
+check "review: conflicting team rules warned" "$work/team.json" "using AGENTS.md"
+
+# Java only.
+expect_code "review: C++ robot is refused" 5 "$review" --project "$fixtures/review-cpp-robot"
+
+# --ref reads a git ref without touching the working tree.
+if command -v git > /dev/null 2>&1; then
+  cp -R "$bad" "$work/repo"
+  ( cd "$work/repo" && git init -q && git add -A \
+    && git -c user.name=test -c user.email=test@example.com commit -q -m base )
+  sed -i.bak '/planted: LOOP-BLOCK on the main thread/d' "$work/repo/src/main/java/frc/robot/Robot.java"
+  rm -f "$work/repo/src/main/java/frc/robot/Robot.java.bak"
+  "$review" --project "$work/repo" --out "$work/wt.json" 2> /dev/null
+  "$review" --project "$work/repo" --ref HEAD --out "$work/ref.json" 2> /dev/null
+  check_not "review: working tree sees the edit" "$work/wt.json" 'Robot.java'
+  check "review: --ref HEAD reads the committed code" "$work/ref.json" '"file": "src/main/java/frc/robot/Robot.java"'
+  check "review: --ref recorded" "$work/ref.json" '"ref": "HEAD"'
+  check "review: --ref left the edit in place" "$work/repo/src/main/java/frc/robot/Robot.java" 'robotPeriodic'
+  expect_code "review: unknown ref is an error" 2 "$review" --project "$work/repo" --ref no-such-branch
+else
+  echo "note: git not found; skipped the --ref tests"
+fi
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
