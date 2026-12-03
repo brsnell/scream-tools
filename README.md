@@ -113,6 +113,11 @@ AI runs the review. The AI then confirms each one in the code before reporting i
 | `MERGE-MARKER` | Leftover `<<<<<<<` merge-conflict markers, including in PathPlanner files |
 | `VENDOR-MISMATCH` | Vendordeps from a different season than GradleRIO |
 
+With `--base <ref>` (used automatically when reviewing a branch or pull request in mentor mode), the
+scan also lists what changes on the robot: button bindings, default commands, CAN devices,
+subsystems, changed constants (gains, current limits, soft limits and speeds first) and autos.
+The report shows this first, because it is what drivers and mentors most need to know before a merge.
+
 Findings in vendor helper files copied into a project unchanged (`LimelightHelpers.java`) are left
 out, with a warning.
 

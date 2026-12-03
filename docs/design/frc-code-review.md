@@ -275,6 +275,20 @@ for the base, and reports the differences:
 parsed, then deleted. Read-only and offline. If the project is not a git repository, or the ref
 does not exist, the diff is skipped with a warning.
 
+As built (tuned on public team repositories over 30 commits of history):
+
+- Bindings are keyed by controller, trigger and binding type; a trigger with an earlier binding
+  chained on it (`a().whileTrue(x).onFalse(y)`) is keyed as `a().onFalse`, so a change to `x` does
+  not show as `onFalse` removed and added.
+- CAN devices are keyed by type and the field that holds them, and compared by ID only (bus names
+  are often computed). A device that only moved or was renamed (same type and ID) is not reported.
+- Constants: `static final` fields of primitive and `String` type anywhere in robot code, any
+  field in a constants class, and assignments in a constants class's `static` block. Only changed
+  values are listed; added and removed constants are counted (`constantsAddedOrRemoved`), because
+  they come with added and removed code. Settings built with config builders
+  (`.withKP(40)`) are compared as the whole initializer text.
+- Autos are compared by file content (`.auto`, `.path`, `.traj`, `.chor` under `deploy/`).
+
 ```json
 "behaviorDiff": {
   "base": "main",
@@ -471,7 +485,7 @@ README gets a section for the new skill with install steps for Claude Code, Code
    Tuning from public team code: `LOOP-ALLOC` leaves out small value objects (`Translation2d`,
    `Pose2d`), which are normal in WPILib code; `FLOAT-EQ` reports only readings and calculations,
    not change checks or config values; findings in a vendored `LimelightHelpers.java` are dropped.
-5. Behavior diff (`--base`).
+5. Behavior diff (`--base`). Done.
 6. Team rules from `AGENTS.md` / `CLAUDE.md`.
 7. Trial on public team repositories; tune; README; release.
 
