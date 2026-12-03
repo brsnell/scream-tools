@@ -132,8 +132,7 @@ Each finding is a **lead**, not a verdict. Open the line and its context, then:
 - **keep** it, explaining it in plain words for this robot;
 - **change** its severity if the context justifies it, and say why (for example, a `Thread.sleep`
   in code that only runs in a test command);
-- or **drop** it as a false positive. In mentor mode, list dropped leads briefly under "Checked and
-  fine", so the reader can see they were looked at.
+- or **drop** it as a false positive.
 
 `confidence` tells you how much checking a finding needs: `high` findings are rarely wrong; read
 `medium` ones carefully. For `CMD-NO-STOP`, follow the command from its factory to its binding. Check
@@ -171,8 +170,8 @@ Work through these in order, most serious first. Skip what does not apply.
 2026 and earlier use `edu.wpi.first.*`, 2027 uses `org.wpilib.*` and may use Commands v3. If you are
 not sure an API exists or changed in that season, say so instead of guessing.
 
-For anything the code cannot show (wiring, motor direction, sensor placement, CAN IDs set on the
-devices), say "check on the robot" rather than guessing.
+When a finding depends on a physical detail, cite the code that raises the question and identify
+the specific check (for example, which controller ID to inspect after finding duplicate IDs).
 
 ### Check what went well in mentor mode
 
@@ -223,6 +222,19 @@ Done well
 - <specific strengths with evidence>
 ```
 
+Ground every follow-up in the reviewed code. When drafting the six sections above:
+
+- Do not say "check that the deployed code matches this branch" unless the reviewed code itself
+  shows a reason to suspect a branch mismatch. Cite that evidence. Never turn a PR description
+  that merely reports a deploy or test into a deployment or "confirm on the robot" follow-up.
+- Do not add headings beyond the six above. Omit empty sections. Use one or two lines in Summary
+  for scan warnings or a dropped lead worth explaining. Skip lead accounting when all leads were kept.
+- Do not leave missing cleanup implicit in a proposed fix. If a command lacks `end()` or equivalent
+  cleanup, say so and name what keeps running if the command is interrupted, even in a combined
+  finding. For example, interrupting the command leaves the intake roller running.
+
+Keep the report concise:
+
 - Aim for 60 lines or fewer for a typical PR, including headings, blank lines and code. Before
   delivering, count the lines and tighten any overlong draft while preserving confirmed issues.
 - Use one or two sentences per item. Give the details once, under the highest applicable
@@ -232,9 +244,6 @@ Done well
   Describe the intended behavior in the behavior section and explain defects in the findings.
 - Use at most two fenced fix code blocks in the entire report, each at most three lines of code.
   Prefer a short instruction when it conveys the fix.
-- Include only follow-ups grounded in the reviewed code. Omit speculative deployment checks.
-- Omit empty sections. If applicable, add one short “Checked and fine” note for dropped leads
-  and pass on scan warnings in one or two lines at the end.
 - If the user asks, write the report to `CODE-REVIEW.md`. For a PR, close with “I can write this to
   `CODE-REVIEW.md` or post it as a review on PR #<number> if you want.”
 - Treat the closing line as an offer only. This skill never submits a GitHub review or comment.

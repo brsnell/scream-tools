@@ -12,7 +12,7 @@ PR #2 adds a practice shooter and automatic intake. Before the next spin-up, cor
 - `Constants.java:15–16` gives both shooter controllers CAN ID 10, so the code cannot address the follower independently. Assign distinct IDs matching the two controllers.
 - `Shooter.java:49,54` sends flywheel RPM as motor rotations per second and multiplies the measured speed by the reduction on readback. With 1.5 motor turns per flywheel turn, 3000 flywheel RPM should command 75 motor rps, and 75 motor rps should read back as 3000 RPM.
 - `AutoIntake.java:24,34` blocks the scheduler for 250 ms each time it sees a seated piece because the command never finishes. Implement the seating delay with a nonblocking timer and finish when it expires.
-- `AutoIntake.java:10–17` starts the roller without requiring the intake or stopping it on interruption, so X can compete for the motor and cancellation can leave it running. Add the requirement and stop the roller in `end()`.
+- `AutoIntake.java:10–17` has no `end()` cleanup, so interrupting it leaves the intake roller running. Stop the roller in `end()` and require the intake so X cannot compete for the motor.
 - `Shooter.java:72,77` reapplies follower configuration every loop, adding CAN traffic and risking scheduler delays. Apply it once during initialization.
 - `vendordeps/REVLib.json:4–5` selects REVLib 2025 for a GradleRIO 2026 project, risking an incompatible build. Install the matching 2026 vendordep.
 

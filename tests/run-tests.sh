@@ -107,14 +107,40 @@ Must fix before the next match
 Should fix
 Small things
 Done well'
-for report in "$skill/SKILL.md" "$mentor_fixture"; do
-  headings=$(tr -d '\r' < "$report" | sed 's/^## //' | grep -Fx -e "$expected_headings" || true)
-  if [[ "$headings" == "$expected_headings" ]]; then
+# Check the written template and example, independently of any live model output.
+tr -d '\r' < "$skill/SKILL.md" | awk '
+  /^### Mentor mode$/ { mentor = 1; next }
+  mentor && /^```$/ { if (template) exit; template = 1; next }
+  template && NF && !/^(- )?</ { print }
+' > "$work/template-headings"
+tr -d '\r' < "$mentor_fixture" | awk '
+  /^ *```/ { code = !code; next }
+  !code && /^ *#+[[:space:]]/ { sub(/^ *#+[[:space:]]+/, ""); print; next }
+  !code && /^ *\*\*/ { sub(/^ *\*\*/, ""); sub(/\*\*.*/, ""); print }
+' > "$work/fixture-headings"
+for headings in "$work/template-headings" "$work/fixture-headings"; do
+  if [[ "$(cat "$headings")" == "$expected_headings" ]]; then
     pass=$((pass + 1))
   else
-    fail=$((fail + 1)); echo "FAIL: mentor section order in $report"
+    fail=$((fail + 1)); echo "FAIL: unexpected mentor sections or order in ${headings##*/}"
   fi
 done
+# Join wrapped prose so splitting a forbidden instruction across lines cannot hide it.
+for report in "$skill/SKILL.md" "$mentor_fixture"; do
+  normalized="$work/$(basename "$report").txt"
+  awk '{ printf "%s ", tolower($0) }' "$report" | tr -s '[:space:]' ' ' > "$normalized"
+  check_not "mentor guidance and fixture omit the dropped-leads label" "$normalized" 'checked and fine'
+done
+check_not "mentor fixture avoids speculative deployment checks" "$work/mentor-pr-report.md.txt" \
+  'check (that )?the deployed code (matches|was) this branch'
+check "mentor guidance requires code evidence for a deployment check" "$work/SKILL.md.txt" \
+  'do not say "check that the deployed code matches this branch" unless the reviewed code itself shows a reason'
+check "mentor guidance limits the report to the template sections" "$work/SKILL.md.txt" \
+  'do not add headings beyond the six above'
+check "mentor guidance names the interruption effect" "$work/SKILL.md.txt" \
+  'name what keeps running if the command is interrupted'
+check "mentor fixture explains missing cleanup and its effect" "$work/mentor-pr-report.md.txt" \
+  'has no `end()` cleanup, so interrupting it leaves the intake roller running'
 if awk 'END { exit !(NR > 0 && NR <= 60) }' "$mentor_fixture"; then
   pass=$((pass + 1))
 else
