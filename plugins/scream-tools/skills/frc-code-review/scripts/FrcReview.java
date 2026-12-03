@@ -162,7 +162,21 @@ public class FrcReview extends RobotModel {
         case "--base" -> base = args[++i];
         case "--references" -> referencesDir = Paths.get(args[++i]).toAbsolutePath().normalize();
         case "--files" -> {
-          while (i + 1 < args.length && !args[i + 1].startsWith("--")) only.add(args[++i]);
+          int before = only.size();
+          while (i + 1 < args.length && !args[i + 1].startsWith("--")) {
+            String token = args[++i];
+            if (token.contains(",")) {
+              for (String path : token.split(",")) {
+                if (!path.isBlank()) only.add(path.strip());
+              }
+            } else if (!token.isBlank()) {
+              only.add(token);
+            }
+          }
+          if (only.size() == before) {
+            System.err.println("--files requires at least one project Java source path.");
+            System.exit(2);
+          }
         }
         case "--version" -> versionOnly = true;
         case "-h", "--help" -> {
@@ -175,7 +189,8 @@ public class FrcReview extends RobotModel {
                   + "             (bindings, default commands, CAN IDs, subsystems, constants,\n"
                   + "             autos), as behaviorDiff in the JSON\n"
                   + "  --files    report findings only for these files (paths relative to the\n"
-                  + "             project); the whole project is still read\n"
+                  + "             project, as separate arguments or a comma-separated list)\n"
+                  + "             unmatched paths are reported; no matches exits with code 2\n"
                   + "  --out      write the JSON here (default: print it)\n"
                   + "  --references  the skill's references folder, for the season API rules\n"
                   + "             (default: ../references next to this script)\n"
@@ -226,6 +241,16 @@ public class FrcReview extends RobotModel {
     // Java only.
     List<String> otherLanguages = otherLanguages();
     List<Path> files = findSources();
+    Set<String> selected = selectSources(files, only);
+    if (!only.isEmpty() && selected.isEmpty()) {
+      String error = "--files did not match any project Java source files.";
+      System.err.println(error);
+      Map<String, Object> json = new LinkedHashMap<>();
+      json.put("error", error);
+      json.put("warnings", warnings);
+      writeJson(json, out);
+      return 2;
+    }
     if (files.isEmpty()) {
       if (!otherLanguages.isEmpty()) {
         System.err.println("frc-code-review supports Java robot projects only. This project looks like "
@@ -272,7 +297,7 @@ public class FrcReview extends RobotModel {
     dropVendored();
     applySettings(settings);
     Map<String, Object> diff = base == null ? null : behaviorDiff(originalProject, base);
-    List<Finding> shown = filter(only);
+    List<Finding> shown = filter(selected);
     shown.sort(Comparator.comparingInt((Finding f) -> SEVERITY_ORDER.indexOf(f.severity))
         .thenComparing(f -> f.file).thenComparingInt(f -> f.line).thenComparing(f -> f.rule));
 
@@ -294,6 +319,16 @@ public class FrcReview extends RobotModel {
       m.put("title", r.title());
       return m;
     }).toList());
+    writeJson(json, out);
+    System.err.println(toolLabel + ": " + shown.size() + " finding(s) ("
+        + summary.get("must-fix") + " must-fix, " + summary.get("should-fix") + " should-fix), "
+        + warnings.size() + " warning(s)"
+        + (diff != null ? "; " + ((Map<?, ?>) diff.get("summary")).get("total") + " behavior change(s) since " + base : "")
+        + (out != null ? "; wrote " + out : ""));
+    return 0;
+  }
+
+  static void writeJson(Map<String, Object> json, Path out) throws IOException {
     String text = Json.write(json) + "\n";
     if (out != null) {
       Path parent = out.toAbsolutePath().getParent();
@@ -302,12 +337,6 @@ public class FrcReview extends RobotModel {
     } else {
       System.out.print(text);
     }
-    System.err.println(toolLabel + ": " + shown.size() + " finding(s) ("
-        + summary.get("must-fix") + " must-fix, " + summary.get("should-fix") + " should-fix), "
-        + warnings.size() + " warning(s)"
-        + (diff != null ? "; " + ((Map<?, ?>) diff.get("summary")).get("total") + " behavior change(s) since " + base : "")
-        + (out != null ? "; wrote " + out : ""));
-    return 0;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -478,9 +507,27 @@ public class FrcReview extends RobotModel {
           + " helper file copied into the project, not the team's own code.");
   }
 
-  List<Finding> filter(List<String> only) {
-    if (only.isEmpty()) return new ArrayList<>(findings);
-    Set<String> keep = only.stream().map(FrcReview::normalizePath).collect(Collectors.toSet());
+  Set<String> selectSources(List<Path> files, List<String> only) {
+    if (only.isEmpty()) return Set.of();
+    Set<String> sources = files.stream()
+        .map(p -> normalizePath(projectDir.relativize(p).toString()))
+        .collect(Collectors.toSet());
+    Set<String> selected = new HashSet<>();
+    for (String path : new LinkedHashSet<>(only)) {
+      String normalized = normalizePath(path);
+      if (sources.contains(normalized)) {
+        selected.add(normalized);
+      } else {
+        String warning = "--files path does not match any project Java source: " + path;
+        warnings.add(warning);
+        System.err.println(warning);
+      }
+    }
+    return selected;
+  }
+
+  List<Finding> filter(Set<String> keep) {
+    if (keep.isEmpty()) return new ArrayList<>(findings);
     List<Finding> out = new ArrayList<>();
     for (Finding f : findings) {
       boolean hit = keep.contains(f.file);

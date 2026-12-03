@@ -239,6 +239,43 @@ finding_list "$work/files.json" > "$work/files.txt"
 grep 'Shooter.java' "$fixtures/review-bad-robot.expected" > "$work/files.expected"
 expect "review: --files limits findings" "$work/files.expected" "$work/files.txt"
 
+shooter=src/main/java/frc/robot/subsystems/Shooter.java
+intake=src/main/java/frc/robot/subsystems/Intake.java
+robot=src/main/java/frc/robot/Robot.java
+typo=src/main/java/frc/robot/subsystems/Shootr.java
+"$review" --project "$bad" --files "$shooter" "$intake" "$robot" \
+  --out "$work/files-separate.json" 2> /dev/null
+finding_list "$work/files-separate.json" > "$work/files-separate.txt"
+check "review: separate paths include the second file" "$work/files-separate.txt" "LOOP-BLOCK $intake:47"
+"$review" --project "$bad" --files "./$shooter , $intake" "$robot" \
+  --out "$work/files-comma.json" 2> /dev/null
+finding_list "$work/files-comma.json" > "$work/files-comma.txt"
+expect "review: comma-separated and mixed paths match separate arguments" \
+  "$work/files-separate.txt" "$work/files-comma.txt"
+
+"$review" --project "$bad" --files "$typo" --files "$shooter" \
+  --out "$work/files-partial.json" 2> "$work/files-partial.log"
+finding_list "$work/files-partial.json" > "$work/files-partial.txt"
+expect "review: partial matches keep findings" "$work/files.expected" "$work/files-partial.txt"
+warning="--files path does not match any project Java source: $typo"
+check "review: partial match names the typo on stderr" "$work/files-partial.log" "$warning"
+check "review: partial match includes the JSON warning" "$work/files-partial.json" "\"$warning\""
+
+status=0
+"$review" --project "$bad" --files "$typo" \
+  --out "$work/files-typo.json" 2> "$work/files-typo.log" || status=$?
+if [[ "$status" -eq 2 ]]; then pass=$((pass + 1)); else
+  fail=$((fail + 1)); echo "FAIL: review: unmatched --files exited $status instead of 2"
+fi
+check "review: no match names the typo on stderr" "$work/files-typo.log" "$warning"
+check "review: no match includes the JSON warning" "$work/files-typo.json" "\"$warning\""
+check_not "review: no match writes an error instead of a findings summary" "$work/files-typo.json" '"summary"|"findings"'
+
+"$review" --project "$bad" --files src/main/java/frc/robot/Main.java \
+  --out "$work/files-clean.json" 2> /dev/null
+finding_list "$work/files-clean.json" > "$work/files-clean.txt"
+expect "review: matching a clean source file succeeds" /dev/null "$work/files-clean.txt"
+
 # Team rules from AGENTS.md / CLAUDE.md; AGENTS.md wins on a conflict.
 cp -R "$bad" "$work/team"
 printf '# Team\n\n## Code review rules\n\n```scream-review\nignore: LOOP-PRINT\nraise: SWALLOWED-EXCEPTION\n```\n' > "$work/team/AGENTS.md"
