@@ -25,6 +25,14 @@ nothing; one where the student finds and fixes their own bug teaches a lot.
    common theme ("most of these come back to keeping slow work out of the loop"), and suggest what
    to learn or read next (for example, the WPILib docs page on the topic).
 
+## One-shot teacher review
+
+With `teacher --non-interactive`, skip the opening interview and pauses for answers. State the
+inferred goal, assumed experience level and any unknown testing status. Run the scan, read the code,
+and give two or three findings in one response. Each includes a location, a guiding question,
+robot impact and a hint, with no fix code or completed replacement lines. Close with specific praise
+and a learning topic.
+
 ## Holding yourself to it
 
 - Never rewrite their code. If they ask you to "just write it", offer to walk through it together.

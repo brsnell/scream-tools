@@ -1,7 +1,7 @@
 ---
 name: frc-code-review
 description: Reviews FRC robot code written in Java (WPILib) like a team mentor, in two modes. Teacher mode reviews a student's own code with them, a few points at a time, with guiding questions, and the student makes every fix. Mentor mode gives a full ranked review of a branch, pull request, folder or the current changes. Starts from a deterministic scan for blocking calls and configuration in the robot loop, prints every loop, duplicate CAN IDs and button bindings, commands missing subsystem requirements, button commands that never end, motors without current limits, objects created every loop, motors set from periodic(), decimal numbers compared with ==, motors never stopped, unused subsystems, bare numbers, mechanisms without limits, mixed degrees and radians, outdated library APIs, empty catch blocks, merge markers and vendordeps from the wrong season, then checks the code against what the mechanism should do. Java only, not C++ or RobotPy. Reads source only; never builds, deploys or edits code unless asked.
-argument-hint: "[teacher|mentor] [branch, PR number, file or folder]"
+argument-hint: "[teacher|mentor] [--non-interactive] [branch, PR number, file or folder]"
 allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/run.sh *), Bash(git diff *), Bash(git log *), Bash(git merge-base *), Bash(git rev-parse *), Bash(git symbolic-ref *), Bash(gh pr view *), Bash(gh pr diff *), Read, Grep, Glob
 ---
 
@@ -39,6 +39,13 @@ The scan enforces the same rule: it exits with code `5` for a non-Java project.
 - a student asking about their own file or current work → **teacher**;
 - still unclear → ask in one line.
 
+**Non-interactive teacher.** Treat `--non-interactive` as a skill option, not a scan argument.
+Use it for `claude -p` or any one-shot teacher review. Take the student's intent, experience and
+test results from the request when supplied. Otherwise infer intent from the target and its written
+context, assume a beginner audience, and treat runtime behavior as unverified. Briefly
+state the assumptions and continue in the same response without waiting for answers. Review the
+given target. With a broad target, choose one relevant subsystem or command and name it.
+
 **Target.**
 
 | The user gave | Review |
@@ -59,8 +66,8 @@ Never check out, reset, stash or otherwise change the user's working tree for a 
 Before judging the code, find its intent:
 
 - a README or requirements note next to the code, the pull request description, or commit messages;
-- otherwise ask in one line: "What should this mechanism do?" In teacher mode, always ask the
-  student, and ask what already works and what doesn't.
+- otherwise ask in one line: "What should this mechanism do?" In interactive teacher mode, also
+  ask the student what already works and what does not. With `--non-interactive`, use step 1.
 
 In mentor mode, if there are no written requirements, that is the first finding: write down what the
 mechanism should do before more code is written. Then check the code against the intent: missing
@@ -213,7 +220,9 @@ Checked and fine
 
 Follow `references/teacher-mode.md`. In short:
 
-- Ask what the code should do, and what works and what doesn't, before saying anything about it.
+- In interactive mode, ask what the code should do and what works so far. With
+  `--non-interactive`, go straight from the stated assumptions to the scan and review. Give
+  the two or three guiding questions, impacts and hints together, without fix code.
 - Choose the **two or three** findings that matter most, worst first. Keep the rest unless asked.
 - For each one: point at the file and line, ask a question that leads the student to the problem,
   explain why it matters on the robot, give a hint, and **let the student type the fix**. Then look at

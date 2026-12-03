@@ -83,6 +83,13 @@ else
   fail=$((fail + 1)); echo "FAIL: review workflow needs a single literal scan command"
 fi
 
+check "review workflow: batch teacher invocation is documented" "$repo/README.md" \
+  'claude -p "/frc-code-review teacher --non-interactive'
+check "review workflow: teacher continues without waiting" "$skill/SKILL.md" \
+  'state the assumptions and continue in the same response'
+check "review workflow: batch teacher gives questions and hints without fixes" \
+  "$skill/references/teacher-mode.md" 'no fix code or completed replacement lines'
+
 # Prints "RULE file:line" for each finding in a findings JSON (not the related locations).
 finding_list() {
   tr -d '\r' < "$1" | awk '

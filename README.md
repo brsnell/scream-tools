@@ -79,6 +79,13 @@ point in terms of what the robot would actually do. C++ and RobotPy robots are n
 /frc-code-review mentor 42            # pull request 42 (uses gh when it is installed)
 ```
 
+For a one-shot teacher review, add `--non-interactive`. The review states its assumptions and
+returns guiding questions and hints without waiting for replies or giving fix code.
+
+```bash
+claude -p "/frc-code-review teacher --non-interactive src/main/java/frc/robot/subsystems/Intake.java"
+```
+
 | Mode | For | What you get |
 | --- | --- | --- |
 | **Teacher** | A student, on their own code | It asks what the code should do, picks the two or three most important problems, asks a question that leads to each one, and lets the student make the fix. Ends with what they did well. |
