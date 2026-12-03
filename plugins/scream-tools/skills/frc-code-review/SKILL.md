@@ -81,15 +81,18 @@ absolute path as **one plain command**. Replace the example values with literal 
 options that do not apply.
 
 ```bash
-"/absolute/path/to/frc-code-review/scripts/run.sh" --project "/path/to/robot" --out "/tmp/frc-review-42.json" --ref FETCH_HEAD --base origin/main --files "src/main/java/frc/robot/Robot.java"
+"/absolute/path/to/frc-code-review/scripts/run.sh" --project "/path/to/robot" --out "/tmp/frc-review-42.json" --ref FETCH_HEAD --base origin/main --files "src/main/java/frc/robot/Robot.java,src/main/java/frc/robot/RobotContainer.java"
 ```
 
 Do not prepend `bash` or an environment assignment. Do not use shell chaining, pipes, redirects,
 variables or command substitution. Read the output file in a separate call. In Claude Code, allow
 `Bash(/absolute/path/to/frc-code-review/scripts/run.sh *)` with the actual installed launcher path.
 
-- `--files`: the changed files, as paths relative to the project. Findings are limited to those
-  files (and to problems reached from them); the whole project is still read.
+- Pass project-relative Java source paths to `--files` as separate arguments or as a comma-separated
+  list, as shown above. You can mix both forms and repeat the flag. Findings are limited to the
+  selected files and problems reached from them. The scanner reads the whole project.
+  Unmatched paths appear on stderr and in the JSON warnings. If no paths match, the scanner
+  writes a JSON error and exits with code 2.
 - `--ref`: review a branch or fetched pull request without touching the checkout.
 - `--base`: when reviewing changes, the base found in step 1 (the merge-base commit, or the pull
   request's base branch). The scan then also reports what the robot does differently from it.

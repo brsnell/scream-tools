@@ -146,9 +146,13 @@ path/to/scream-tools/plugins/scream-tools/skills/frc-code-review/scripts/run.sh 
 Use `--version` to print the release from the installed plugin manifest. When you copy the skill
 folder by itself, the scanner labels it `frc-code-review (standalone)`.
 
-Options: `--ref <branch>` reviews a branch without checking it out, `--files <paths...>` limits the
-findings to those files. Exit codes: `0` done · `2` bad arguments, no Java sources or unknown ref ·
-`4` no JDK 17+ · `5` not a Java robot project.
+`--ref <branch>` reviews a branch without checking it out. `--files` limits findings to the selected
+project-relative Java source paths. Pass separate arguments (`--files a.java b.java`) or a
+comma-separated list (`--files a.java,b.java`). Unmatched paths appear on stderr and in the JSON
+warnings. If no paths match, the scanner writes a JSON error and exits with code `2`.
+
+Exit codes are `0` for done, `2` for bad arguments, no Java sources or unknown ref, `4` for no JDK
+17+, and `5` for a non-Java robot project.
 
 ## Requirements (both ways)
 
