@@ -107,6 +107,13 @@ else
   fail=$((fail + 1)); echo "FAIL: review workflow must put the mentor summary before the details"
 fi
 
+check "review workflow: closing line offers an optional PR review" "$skill/SKILL.md" \
+  'post it as a review on PR #<number> if you want.'
+check "review workflow: publishing requires separate authorization" "$repo/README.md" \
+  'Publishing requires a separate, explicitly authorized action.'
+check_not "review workflow: the skill has no GitHub publishing command" "$skill/SKILL.md" \
+  'gh pr (review|comment)'
+
 # Prints "RULE file:line" for each finding in a findings JSON (not the related locations).
 finding_list() {
   tr -d '\r' < "$1" | awk '

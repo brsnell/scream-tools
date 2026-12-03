@@ -169,6 +169,9 @@ counts, any warnings, and things worth a look, such as the same button bound twi
 mechanisms it could not identify, or a mechanism no button or default command reaches. It does
 not edit robot code and does not commit unless you ask.
 
+A mentor review of a PR ends with an offer to post the report, with no automatic GitHub comments
+or reviews. Publishing requires a separate, explicitly authorized action.
+
 For Claude Code, add `Bash(/absolute/path/to/frc-code-review/scripts/run.sh *)` to
 `permissions.allow` in your settings, using the actual installed path to the launcher. The skill
 invokes it directly in one command, with Git operations and output reads in separate calls. If
