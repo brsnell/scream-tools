@@ -10,6 +10,7 @@ public final class Constants {
     public static final int INTAKE = 11;
     public static final int ARM = 12;
     public static final int CLIMBER = 13;
+    public static final int HOPPER = 14;
     public static final int FEEDER = 11; // fine: on the CANivore, not the roboRIO bus
   }
 
@@ -20,6 +21,7 @@ public final class Constants {
 
     static {
       CLIMBER.CurrentLimits.StatorCurrentLimit = 60;
+      CLIMBER.SoftwareLimitSwitch.ForwardSoftLimitEnable = true; // fine: ClimberCompBot's limit
     }
   }
 

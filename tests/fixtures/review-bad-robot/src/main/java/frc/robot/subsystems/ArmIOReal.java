@@ -9,7 +9,7 @@ public class ArmIOReal implements ArmIO {
 
   @Override
   public void updateInputs() {
-    motor.setSmartCurrentLimit(40); // planted: LOOP-CONFIG through an IO interface
+    motor.setSmartCurrentLimit(40); // planted: LOOP-CONFIG through an IO interface; API-DEPRECATED (REVLib 2025)
   }
 
   @Override

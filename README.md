@@ -106,6 +106,9 @@ AI runs the review. The AI then confirms each one in the code before reporting i
 | `MECH-UNUSED` | A subsystem that is never created, or created but never used, and whose `periodic()` does nothing (small thing) |
 | `CONST-MAGIC` | Bare numbers used as IDs, ports, gains or setpoints outside a constants class, one finding per class (small thing; generated and simulation code is skipped) |
 | `MOTOR-NO-CURRENT-LIMIT` | A class whose motor controllers get no current limit, there or in the config and constants it applies. Generated swerve code and simulation classes are skipped |
+| `MECH-NO-LIMIT` | A position mechanism (arm, elevator, pivot, wrist, hood, climber, ... by name, or one that uses position control) with no soft limit, limit switch or setpoint clamp in it, its IO classes or the configs they use (low confidence) |
+| `UNITS-MIX` | A value named in degrees passed where radians are needed (`Math.sin`, `new Rotation2d(...)`, `Radians.of(...)`), or degrees and radians added, compared or assigned together (low confidence; judged from names) |
+| `API-DEPRECATED` | APIs deprecated or removed for the project's season (old REVLib `CANSparkMax`, Phoenix 5, v1 commands, `PIDCommand`, ...), with the replacement. The list is plain Markdown in the skill's `references/` folder (`api-changes.md` explains it), so a new season is a Markdown edit |
 | `SWALLOWED-EXCEPTION` | Empty `catch` blocks |
 | `MERGE-MARKER` | Leftover `<<<<<<<` merge-conflict markers, including in PathPlanner files |
 | `VENDOR-MISMATCH` | Vendordeps from a different season than GradleRIO |

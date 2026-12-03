@@ -240,15 +240,15 @@ Severity is the default; the agent may lower it after reading the context, and m
 | `CAN-DUP` | The same CAN ID used by two devices of the same kind on the same bus | must-fix | medium | Resolves IDs through constants, as the visualizer resolves controller ports. Skips alternatives that never coexist: one class extends the other, both implement the same project IO interface or abstract base, or both are created only in different branches of one `if`/`switch` (one IO class per robot). Skipped IDs are counted in a warning. |
 | `MOTOR-NO-CURRENT-LIMIT` | A motor controller whose configuration never sets a current limit | should-fix | medium | Drivetrain motors from known generated swerve code are skipped. |
 | `MOTOR-SET-IN-PERIODIC` | A subsystem's `periodic()` sets a motor output (`set`, `setVoltage`, `setControl`, `stopMotor`) | should-fix | medium | Demacia treats this as must-fix; a team can raise it in its `AGENTS.md` or `CLAUDE.md` (section 8). |
-| `MECH-NO-LIMIT` | A position mechanism (arm, elevator, pivot, wrist: by name, or uses position control) with no soft limit, limit switch or clamp on its setpoint | should-fix | low | Low confidence by design: the agent must check. |
+| `MECH-NO-LIMIT` | A position mechanism (arm, elevator, pivot, wrist, hood, turret, climber: by name, or uses position control) with no soft limit, limit switch or clamp on its setpoint | should-fix | low | Low confidence by design: the agent must check. Looks in the subsystem, its outer and super classes, its IO interfaces and their implementations, and the config constants it applies. Velocity control (`MotionMagicVelocity*`) does not count as position control. Needs a motor created in the group. |
 | `CMD-NO-REQUIREMENT` | A command that calls methods on a subsystem it does not require (inline factories without the subsystem, `Command` subclasses missing `addRequirements`) | must-fix | medium | |
 | `CMD-NEVER-ENDS` | A command with `isFinished()` returning `false`, bound with `onTrue` (so nothing ends it) | should-fix | medium | Default commands are excluded. |
 | `CMD-NO-STOP` | A command that drives a motor and has no `end()`, `finallyDo` or `startEnd` that stops it | should-fix | low | |
 | `BIND-DUP` | The same controller button and trigger type bound more than once | should-fix | high | From the visualizer's binding extraction. |
 | `MECH-UNUSED` | A subsystem that no binding, default command or auto refers to | small-thing | medium | |
 | `FLOAT-EQ` | `==` or `!=` between `double` or `float` values | should-fix | medium | |
-| `UNITS-MIX` | Degrees and radians mixed in one expression or field (`Math.toRadians` missing, `Degrees` passed where radians are named) | should-fix | low | Name-based heuristics only. |
-| `API-DEPRECATED` | APIs deprecated or removed for the project's season (from the season reference file), with the replacement | should-fix | high | |
+| `UNITS-MIX` | Degrees and radians mixed in one expression or field (`Math.toRadians` missing, `Degrees` passed where radians are named) | should-fix | low | Name-based heuristics only: a name's camelCase or snake_case words decide (`deg`, `degrees`, `rad`, `radians`; `radius` is not radians), plus `getDegrees()` / `getRadians()`. |
+| `API-DEPRECATED` | APIs deprecated or removed for the project's season (from the season reference files), with the replacement | should-fix (must-fix once removed) | high | One finding per file, library and status, listing each API with its other lines as related locations. |
 | `VENDOR-MISMATCH` | Vendordeps from different seasons, or not matching the GradleRIO year | should-fix | high | |
 | `MERGE-MARKER` | Leftover `<<<<<<<`, `=======`, `>>>>>>>` lines | must-fix | high | |
 | `CONST-MAGIC` | Numeric literals other than 0, 1, -1 used as setpoints, gains, IDs or ports outside a constants class | small-thing | medium | |
@@ -352,15 +352,19 @@ ignore: CONST-MAGIC
 - In teacher and mentor reports, a finding that comes from a team rule says so ("team rule:
   ..."), so students can tell team conventions from general robot problems.
 
-**Season and library references.** In the skill's `references/` folder, loaded only when the
-project uses them:
+**Season and library references.** In the skill's `references/` folder:
 
-- `wpilib-2026.md`, `wpilib-2027.md`: APIs, renames, removals, Commands v2/v3, OpModes;
-- `ctre-phoenix6.md`, `rev.md`, `advantagekit.md`, `pathplanner.md`, `vision.md`.
+- `api-changes.md`: the format, and the list of library files;
+- `wpilib.md`, `ctre-phoenix.md`, `rev.md`, `pathplanner.md`, `photonvision.md`, `advantagekit.md`.
 
-Each starts with `Last checked: <date>` and the versions it covers. `API-DEPRECATED` rules are read
-from these files, so updating a season means editing Markdown, not Java. If the project's season
-is newer than any reference file, the review says so and does not claim anything is deprecated.
+Each library file starts with `Last checked: <date> · Covers seasons up to: <year>` and holds a
+table headed `| Match | Requires import | Deprecated | Removed | Use instead |`. `API-DEPRECATED`
+rules are read from these tables, so updating a season means editing Markdown, not Java; a test
+checks that every row parses. `scripts/run.sh` passes the folder with `--references`; run with
+`java` directly, the scan finds it next to the script. If the project's season is newer than a
+file covers, the scan still reports the entries it knows and adds a warning naming the files, so
+the review does not claim the code is up to date. With no season in `build.gradle`, the rule is
+skipped with a warning.
 
 ## 9. Report format
 
@@ -460,8 +464,10 @@ README gets a section for the new skill with install steps for Claude Code, Code
 2. `FrcReview.java` with the high-confidence rules: `LOOP-BLOCK`, `LOOP-CONFIG`, `LOOP-PRINT`,
    `BIND-DUP`, `MERGE-MARKER`, `SWALLOWED-EXCEPTION`, `VENDOR-MISMATCH`, `CAN-DUP`, with fixtures.
 3. `SKILL.md` with both modes, using the scan.
-4. Remaining rules and the season reference files. Done so far: `CMD-NO-REQUIREMENT`,
-   `CMD-NEVER-ENDS`, `MOTOR-NO-CURRENT-LIMIT`, `LOOP-ALLOC`, `MOTOR-SET-IN-PERIODIC`, `FLOAT-EQ`, `CMD-NO-STOP`, `MECH-UNUSED`, `CONST-MAGIC`.
+4. Remaining rules and the season reference files. Done: `CMD-NO-REQUIREMENT`,
+   `CMD-NEVER-ENDS`, `MOTOR-NO-CURRENT-LIMIT`, `LOOP-ALLOC`, `MOTOR-SET-IN-PERIODIC`, `FLOAT-EQ`,
+   `CMD-NO-STOP`, `MECH-UNUSED`, `CONST-MAGIC`, `MECH-NO-LIMIT`, `UNITS-MIX`, `API-DEPRECATED`
+   (all 17 rules in section 5).
    Tuning from public team code: `LOOP-ALLOC` leaves out small value objects (`Translation2d`,
    `Pose2d`), which are normal in WPILib code; `FLOAT-EQ` reports only readings and calculations,
    not change checks or config values; findings in a vendored `LimelightHelpers.java` are dropped.

@@ -116,6 +116,42 @@ check "review: bare numbers are one small finding per class" "$work/bad.json" \
   '5 bare numbers are used as an ID, port, gain or setpoint in Intake'
 check "review: run(...) commands without a stop are grouped per class" "$work/bad.json" \
   '3 run(...) commands in RobotContainer'
+check "review: removed APIs from one library are one must-fix finding" "$work/bad.json" \
+  '5 APIs used here were removed, so this code will not build for season 2026'
+check "review: a deprecated API names its replacement" "$work/bad.json" \
+  'LoggedDashboardNumber is deprecated since 2025 and will be removed in a later season. Use instead: LoggedNetworkNumber'
+check "review: degrees passed where radians are needed" "$work/bad.json" \
+  'tan(launchAngleDegrees) needs radians'
+check "review: degrees and radians combined" "$work/bad.json" \
+  'combines a value named in degrees with one named in radians'
+check "review: a mechanism without limits" "$work/bad.json" \
+  'ClimberPracticeBot looks like a position mechanism'
+check_not "review: a soft limit set in a constants config counts" "$work/bad.json" \
+  'ClimberCompBot looks like a position mechanism'
+check_not "review: wheelRadius is not radians" "$work/bad.json" 'wheelRadius'
+# Java 17 on Windows reads the script as Cp1252, so a non-ASCII string literal (such as "—") would
+# not match the UTF-8 reference files there. Use \u escapes in FrcReview's own code instead.
+nonascii=$(awk '/BEGIN SHARED ROBOT MODEL/ { s = 1 } /END SHARED ROBOT MODEL/ { s = 0; next }
+  !s && !/^[ \t]*(\/\/|\*|\/\*)/ { print FNR ": " $0 }' \
+  "$repo/plugins/scream-tools/skills/frc-code-review/scripts/FrcReview.java" | LC_ALL=C grep '"[^"]*[^ -~	][^"]*"' || true)
+if [ -z "$nonascii" ]; then pass=$((pass + 1)); else
+  fail=$((fail + 1)); echo "FAIL: non-ASCII string literal in FrcReview.java (use a \\u escape)"; echo "$nonascii" | sed 's/^/      /'; fi
+# Every row of every API table in references/ must have a known match kind and 4-digit years.
+refs="$repo/plugins/scream-tools/skills/frc-code-review/references"
+bad_rows=$(for f in "$refs"/*.md; do tr -d '\r' < "$f" | awk -v f="$(basename "$f")" '
+  /^\| Match \| Requires import \|/ { t = 1; next }
+  !/^\|/ { t = 0; next }
+  t && !/^\| ---/ {
+    n = split($0, c, "|")
+    m = c[2]; gsub(/[` ]/, " ", m); sub(/^ +/, "", m)
+    d = c[4]; r = c[5]; gsub(/[ `]/, "", d); gsub(/[ `]/, "", r)
+    ok = (n == 7) && m ~ /^(import|type|call|name) [A-Za-z0-9_.]+ *$/ \
+      && (d == "—" || d ~ /^[0-9][0-9][0-9][0-9]$/) && (r == "—" || r ~ /^[0-9][0-9][0-9][0-9]$/) && !(d == "—" && r == "—")
+    if (!ok) print f ": " $0
+  }'; done)
+rows=$(cat "$refs"/*.md | tr -d '\r' | grep -c '^| `' || true)
+if [ -z "$bad_rows" ] && [ "$rows" -gt 30 ]; then pass=$((pass + 1)); else
+  fail=$((fail + 1)); echo "FAIL: API reference rows malformed (or too few: $rows)"; echo "$bad_rows" | sed 's/^/      /'; fi
 check "review: alternative IO classes sharing a CAN ID are not reported" "$work/bad.json" \
   'shared only by alternative implementations'
 # A print inside an if (printed only on a change) is a medium-confidence lead, not a high one.

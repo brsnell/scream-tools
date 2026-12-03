@@ -37,7 +37,7 @@ import javax.tools.*;
 
 public class FrcReview extends RobotModel {
 
-  static final String VERSION = "1.3.0";
+  static final String VERSION = "1.4.0";
 
   // ---------------------------------------------------------------------------------------------
   // Rules
@@ -63,6 +63,9 @@ public class FrcReview extends RobotModel {
         new Rule("CMD-NO-STOP", "should-fix", "Command sets a motor speed and never stops it"),
         new Rule("MECH-UNUSED", "small-thing", "Subsystem that nothing uses"),
         new Rule("CONST-MAGIC", "small-thing", "Bare numbers used as IDs, ports, gains or setpoints"),
+        new Rule("MECH-NO-LIMIT", "should-fix", "Position mechanism without a soft limit, limit switch or clamp"),
+        new Rule("UNITS-MIX", "should-fix", "Degrees and radians mixed"),
+        new Rule("API-DEPRECATED", "should-fix", "API deprecated or removed for the project's season"),
         new Rule("SWALLOWED-EXCEPTION", "should-fix", "Empty catch block"),
         new Rule("MERGE-MARKER", "must-fix", "Leftover merge-conflict marker"),
         new Rule("VENDOR-MISMATCH", "should-fix", "Vendordep from a different season")))
@@ -136,6 +139,7 @@ public class FrcReview extends RobotModel {
         case "--project" -> project = Paths.get(args[++i]);
         case "--out" -> out = Paths.get(args[++i]);
         case "--ref" -> ref = args[++i];
+        case "--references" -> referencesDir = Paths.get(args[++i]).toAbsolutePath().normalize();
         case "--files" -> {
           while (i + 1 < args.length && !args[i + 1].startsWith("--")) only.add(args[++i]);
         }
@@ -152,6 +156,8 @@ public class FrcReview extends RobotModel {
                   + "  --files    report findings only for these files (paths relative to the\n"
                   + "             project); the whole project is still read\n"
                   + "  --out      write the JSON here (default: print it)\n"
+                  + "  --references  the skill's references folder, for the season API rules\n"
+                  + "             (default: ../references next to this script)\n"
                   + "exit codes: 0 done, 2 bad arguments or no Java sources, 4 no JDK,\n"
                   + "            5 not a Java robot project (C++ or RobotPy)");
           return;
@@ -162,6 +168,7 @@ public class FrcReview extends RobotModel {
         }
       }
     }
+    if (referencesDir == null) referencesDir = defaultReferences();
     project = project.toAbsolutePath().normalize();
     if (!Files.isDirectory(project)) {
       System.err.println("Not a folder: " + project);
@@ -235,6 +242,9 @@ public class FrcReview extends RobotModel {
     checkUnusedSubsystems();
     checkMagicNumbers();
     checkNoStop();
+    checkMechanismLimits();
+    checkUnits();
+    checkApis();
     checkEmptyCatch();
     checkMergeMarkers();
     checkVendordeps();
@@ -559,7 +569,7 @@ public class FrcReview extends RobotModel {
     String name = mr.getName().toString();
     for (Map.Entry<TypeInfo, MethodInfo> e : implementations(target, name))
       scanBody(e.getKey(), e.getValue().tree.getBody(), ctx, 1, new HashSet<>(),
-          ctx.entry() + " → " + e.getKey().simple + "." + name);
+          ctx.entry() + " \u2192 " + e.getKey().simple + "." + name);
   }
 
   /** The parsed project type an expression such as `this`, `intake` or `Autos` refers to. */
@@ -641,7 +651,7 @@ public class FrcReview extends RobotModel {
             String key = e.getKey().fqn + "#" + name + "#" + e.getValue().line;
             if (visited.add(key))
               scanBody(e.getKey(), e.getValue().tree.getBody(), ctx, depth + 1, visited,
-                  path + " → " + e.getKey().simple + "." + name);
+                  path + " \u2192 " + e.getKey().simple + "." + name);
           }
         }
         return super.visitMethodInvocation(mi, v);
@@ -1715,7 +1725,7 @@ public class FrcReview extends RobotModel {
             String key = e.getKey().fqn + "#" + name + "#" + e.getValue().line;
             if (!visited.add(key)) continue;
             MotorCall r = findMotorOutput(e.getKey(), e.getValue().tree, e.getValue().tree.getBody(),
-                depth + 1, visited, path + " → " + e.getKey().simple + "." + name);
+                depth + 1, visited, path + " \u2192 " + e.getKey().simple + "." + name);
             if (r != null) {
               found[0] = depth == 0 ? new MotorCall(r.type(), r.call(), r.path(), mi) : r;
               return null;
@@ -2340,6 +2350,422 @@ public class FrcReview extends RobotModel {
             + " interrupted) that stops the motor, or give the subsystem a default command that"
             + " stops it.",
         lineText(t.cu, t.line));
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // API-DEPRECATED (rules read from the Markdown files in references/)
+  // ---------------------------------------------------------------------------------------------
+
+  /** The skill's references folder: --references, or next to this script when run with java. */
+  static Path referencesDir;
+
+  static Path defaultReferences() {
+    try {
+      Optional<String[]> args = ProcessHandle.current().info().arguments();
+      if (args.isPresent())
+        for (String a : args.get())
+          if (a.endsWith("FrcReview.java")) {
+            Path p = Paths.get(a).toAbsolutePath().getParent();
+            if (p != null && p.getParent() != null) return p.getParent().resolve("references");
+          }
+    } catch (RuntimeException e) {
+      // No process information on this platform: the caller warns.
+    }
+    return null;
+  }
+
+  record ApiRule(String kind, String match, String requires, Integer deprecated, Integer removed,
+      String instead, String source) {}
+
+  static Integer yearOrNull(String s) {
+    s = s.replace("`", "").trim();
+    return s.matches("\\d{4}") ? Integer.valueOf(s) : null;
+  }
+
+  /** Reads every table headed "| Match |" in references/*.md. covers gets file → last season covered. */
+  List<ApiRule> loadApiRules(Map<String, Integer> covers) {
+    List<ApiRule> out = new ArrayList<>();
+    if (referencesDir == null || !Files.isDirectory(referencesDir)) return out;
+    List<Path> files;
+    try (Stream<Path> s = Files.list(referencesDir)) {
+      files = s.filter(p -> p.toString().endsWith(".md")).sorted().toList();
+    } catch (IOException e) {
+      return out;
+    }
+    for (Path f : files) {
+      List<String> lines;
+      try {
+        lines = Files.readAllLines(f, StandardCharsets.UTF_8);
+      } catch (IOException e) {
+        continue;
+      }
+      boolean inTable = false;
+      for (String raw : lines) {
+        String line = raw.replace("\r", "").trim();
+        Matcher cm = Pattern.compile("Covers seasons up to:\\s*(\\d{4})").matcher(line);
+        if (cm.find()) covers.put(f.getFileName().toString(), Integer.valueOf(cm.group(1)));
+        if (line.startsWith("| Match | Requires import |")) { inTable = true; continue; }
+        if (!line.startsWith("|")) { inTable = false; continue; }
+        if (!inTable || line.startsWith("| ---")) continue;
+        String[] cells = line.substring(1, line.length() - (line.endsWith("|") ? 1 : 0)).split("\\|", -1);
+        if (cells.length < 5) continue;
+        String match = cells[0].replace("`", "").trim();
+        int sp = match.indexOf(' ');
+        if (sp < 0) continue;
+        String kind = match.substring(0, sp);
+        if (!Set.of("import", "type", "call", "name").contains(kind)) continue;
+        String req = cells[1].replace("`", "").trim();
+        out.add(new ApiRule(kind, match.substring(sp + 1).trim(), req.equals("\u2014") || req.isEmpty() ? null : req,
+            yearOrNull(cells[2]), yearOrNull(cells[3]), cells[4].trim(), f.getFileName().toString()));
+      }
+    }
+    return out;
+  }
+
+  static boolean importsStartingWith(TypeInfo t, String prefix) {
+    TypeInfo top = t;
+    while (top.outer != null) top = top.outer;
+    for (String i : top.singleImports) if (i.startsWith(prefix)) return true;
+    for (String i : top.starImports) if (i.startsWith(prefix)) return true;
+    return false;
+  }
+
+  void checkApis() {
+    Map<String, Integer> covers = new TreeMap<>();
+    List<ApiRule> rules = loadApiRules(covers);
+    if (rules.isEmpty()) {
+      warnings.add("The season reference files (references/*.md) were not found, so deprecated and"
+          + " removed APIs were not checked. Run the scan with scripts/run.sh, or pass --references.");
+      return;
+    }
+    Integer season = yearOrNull(Objects.requireNonNullElse(yearOf(gradleRioVersion()), ""));
+    if (season == null) {
+      warnings.add("The project's season could not be read from build.gradle, so deprecated and"
+          + " removed APIs were not checked.");
+      return;
+    }
+    int oldest = covers.values().stream().min(Integer::compare).orElse(season);
+    if (season > oldest) {
+      List<String> stale = covers.entrySet().stream().filter(e -> e.getValue() < season)
+          .map(e -> e.getKey() + " (up to " + e.getValue() + ")").toList();
+      warnings.add("The project is season " + season + ", but these API references were checked only"
+          + " for earlier seasons: " + String.join(", ", stale) + ". Newer deprecations may be missing.");
+    }
+    for (TypeInfo t : types.values().stream().filter(x -> x.project && x.outer == null)
+        .sorted(Comparator.comparing(x -> x.fqn)).toList()) {
+      Set<String> projectTypes = types.values().stream().filter(x -> x.project).map(x -> x.simple)
+          .collect(Collectors.toSet());
+      Map<ApiRule, List<Integer>> hits = new LinkedHashMap<>();
+      for (ApiRule r : rules) {
+        Integer from = r.removed() != null && (r.deprecated() == null || season >= r.removed())
+            ? r.removed() : r.deprecated();
+        if (from == null || season < from) continue;
+        if (r.deprecated() == null && r.removed() != null && season < r.removed()) continue;
+        if (r.requires() != null && !importsStartingWith(t, r.requires())) continue;
+        List<Integer> lines = new ArrayList<>();
+        switch (r.kind()) {
+          case "import" -> {
+            CompilationUnitTree cu = t.cu;
+            for (ImportTree it : cu.getImports()) {
+              String q = it.getQualifiedIdentifier().toString().replaceFirst("^static ", "");
+              if (q.equals(r.match()) || q.startsWith(r.match() + ".") || q.startsWith(r.match()))
+                if (q.startsWith(r.match())) lines.add(line(cu, it));
+            }
+          }
+          case "type" -> {
+            if (projectTypes.contains(r.match())) break; // the team's own class of that name
+            t.tree.accept(new TreeScanner<Void, Void>() {
+              void hit(Tree node) { lines.add(line(t.cu, node)); }
+              @Override public Void visitIdentifier(IdentifierTree id, Void v) {
+                if (id.getName().contentEquals(r.match())) hit(id);
+                return null;
+              }
+              @Override public Void visitMemberSelect(MemberSelectTree ms, Void v) {
+                if (ms.getIdentifier().contentEquals(r.match())) hit(ms);
+                return super.visitMemberSelect(ms, v);
+              }
+            }, null);
+          }
+          case "call" -> t.tree.accept(new TreeScanner<Void, Void>() {
+            @Override public Void visitMethodInvocation(MethodInvocationTree mi, Void v) {
+              if (methodName(mi).equals(r.match()) && mi.getMethodSelect() instanceof MemberSelectTree
+                  && types.values().stream().noneMatch(x -> x.project && !methodsNamed(x, r.match()).isEmpty()))
+                lines.add(line(t.cu, mi));
+              return super.visitMethodInvocation(mi, v);
+            }
+          }, null);
+          case "name" -> t.tree.accept(new TreeScanner<Void, Void>() {
+            @Override public Void visitIdentifier(IdentifierTree id, Void v) {
+              if (id.getName().contentEquals(r.match())) lines.add(line(t.cu, id));
+              return null;
+            }
+            @Override public Void visitMemberSelect(MemberSelectTree ms, Void v) {
+              if (ms.getIdentifier().contentEquals(r.match())) lines.add(line(t.cu, ms));
+              return super.visitMemberSelect(ms, v);
+            }
+          }, null);
+          default -> { }
+        }
+        if (!lines.isEmpty()) hits.put(r, lines.stream().distinct().sorted().toList());
+      }
+      // One finding per library file and status (removed or deprecated), listing every API it found.
+      Map<String, List<ApiRule>> groups = new TreeMap<>();
+      for (ApiRule r : hits.keySet()) {
+        boolean removed = r.removed() != null && season >= r.removed();
+        groups.computeIfAbsent(r.source() + (removed ? " removed" : " deprecated"), k -> new ArrayList<>()).add(r);
+      }
+      for (Map.Entry<String, List<ApiRule>> g : groups.entrySet()) {
+        boolean removed = g.getKey().endsWith(" removed");
+        List<ApiRule> rs = new ArrayList<>(g.getValue());
+        rs.sort(Comparator.comparing(r -> hits.get(r).get(0)));
+        int first = hits.get(rs.get(0)).get(0);
+        StringBuilder msg = new StringBuilder();
+        if (rs.size() == 1) {
+          ApiRule r = rs.get(0);
+          msg.append(apiName(r)).append(removed ? " was removed in " + r.removed() + ", so this code will not build"
+              + " for season " + season + "." : " is deprecated since " + r.deprecated()
+              + " and will be removed in a later season.").append(" Use instead: ").append(clean(r.instead())).append(".");
+        } else {
+          msg.append(rs.size()).append(removed ? " APIs used here were removed, so this code will not build for season "
+              + season + ":" : " APIs used here are deprecated and will be removed in a later season:");
+          for (ApiRule r : rs)
+            msg.append(" ").append(apiName(r)).append(" (").append(removed ? "removed " + r.removed()
+                : "deprecated " + r.deprecated()).append("; use ").append(clean(r.instead())).append(");");
+          msg.setLength(msg.length() - 1);
+          msg.append(".");
+        }
+        msg.append(" Source: references/").append(rs.get(0).source()).append(".");
+        Finding f = add("API-DEPRECATED", "high", t.file, first, null, msg.toString(), lineText(t.cu, first));
+        if (f == null) continue;
+        f.severity = removed ? "must-fix" : "should-fix";
+        int n = 0;
+        for (ApiRule r : rs)
+          for (Integer l : hits.get(r))
+            if (l != first && n++ < 15) f.related.add(related(t.file, l, "uses " + apiName(r)));
+      }
+    }
+  }
+
+  static String apiName(ApiRule r) {
+    return r.kind().equals("call") ? r.match() + "(...)" : r.match();
+  }
+
+  static String clean(String s) {
+    s = s.replace("`", "").trim();
+    return s.endsWith(".") ? s.substring(0, s.length() - 1) : s;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // MECH-NO-LIMIT
+  // ---------------------------------------------------------------------------------------------
+
+  static final Pattern POSITION_MECHANISM = Pattern.compile("(?i).*(arm|elevator|pivot|wrist|lift"
+      + "|telescope|extension|hood|turret|climb).*");
+  static final Pattern POSITION_CONTROL = Pattern.compile("\\b(PositionVoltage|PositionDutyCycle"
+      + "|PositionTorqueCurrentFOC|MotionMagicVoltage|MotionMagicDutyCycle|MotionMagicTorqueCurrentFOC"
+      + "|MotionMagicExpoVoltage|MotionMagicExpoDutyCycle|MotionMagicExpoTorqueCurrentFOC"
+      + "|ProfiledPIDController|kMAXMotionPositionControl)\\b|ControlType\\.kPosition\\b");
+  static final Pattern LIMITS = Pattern.compile("(?i)softlimit|soft_limit|limitswitch|limit_switch"
+      + "|DigitalInput|MathUtil\\.clamp|\\bclamp\\(|Math\\.min\\(\\s*Math\\.max|Math\\.max\\(\\s*Math\\.min"
+      + "|ReverseLimit|ForwardLimit|isAtLimit|HardLimit");
+
+  /** Project classes whose text counts for t: itself, outer and super types, IO implementations and the config classes they use. */
+  Set<TypeInfo> relatedTypes(TypeInfo t) {
+    Set<TypeInfo> out = new LinkedHashSet<>();
+    out.add(t);
+    for (TypeInfo o = t.outer; o != null; o = o.outer) out.add(o);
+    out.addAll(parsedSupertypes(t, new HashSet<>()));
+    for (FieldInfo f : t.fields.values()) {
+      if (f.typeNames.isEmpty()) continue;
+      TypeInfo ft = resolve(f.typeNames.get(0), t);
+      if (ft == null || !ft.project || isSubsystem(ft)) continue;
+      out.add(ft);
+      for (TypeInfo x : types.values())
+        if (x.project && parsedSupertypes(x, new HashSet<>()).contains(ft)) out.add(x);
+    }
+    return out;
+  }
+
+  boolean mentions(Set<TypeInfo> group, Pattern p) {
+    for (TypeInfo x : group) {
+      if (p.matcher(ownText(x)).find()) return true;
+      if (p == LIMITS && setsLimitThroughConfig(x)) return true;
+    }
+    return false;
+  }
+
+  /** A soft limit set through a constants or config object, as setsCurrentLimit() does for current limits. */
+  boolean setsLimitThroughConfig(TypeInfo t) {
+    Set<TypeInfo> used = new LinkedHashSet<>();
+    for (Tree member : t.tree.getMembers()) {
+      if (member instanceof ClassTree) continue;
+      member.accept(new TreeScanner<Void, Void>() {
+        @Override public Void visitMemberSelect(MemberSelectTree ms, Void v) {
+          List<String> parts = new ArrayList<>(List.of(ms.toString().split("\\.")));
+          if (!parts.isEmpty() && parts.get(0).matches("[A-Z]\\w*")) {
+            TypeInfo x = resolve(parts.get(0), t);
+            int i = 1;
+            for (; x != null && i < parts.size(); i++) {
+              TypeInfo nested = types.get(x.fqn + "." + parts.get(i));
+              if (nested == null) break;
+              x = nested;
+            }
+            if (x != null && x.project && i < parts.size()) {
+              FieldInfo fi = x.fields.get(parts.get(i));
+              if (fi != null && fi.typeText != null && fi.typeText.matches("(?s).*Config.*")) used.add(x);
+            }
+          }
+          return null;
+        }
+      }, null);
+    }
+    for (TypeInfo x : used) if (LIMITS.matcher(ownText(x)).find()) return true;
+    return false;
+  }
+
+  void checkMechanismLimits() {
+    for (TypeInfo t : types.values().stream().filter(x -> x.project && isSubsystem(x))
+        .sorted(Comparator.comparing(x -> x.fqn)).toList()) {
+      if (isAbstract(t) || !t.kind.equals("class") || generatedOrSim(t)) continue;
+      Set<TypeInfo> group = relatedTypes(t);
+      boolean byName = POSITION_MECHANISM.matcher(t.simple).matches()
+          && !t.simple.matches("(?i).*(roller|intake|flywheel|shooter|drive|swerve|alarm|chassis).*");
+      boolean byControl = mentions(group, POSITION_CONTROL);
+      if (!byName && !byControl) continue;
+      if (group.stream().noneMatch(x -> CAN_KIND.keySet().stream().anyMatch(k -> ownText(x).contains("new " + k + "("))
+          || MOTOR_TYPES.stream().anyMatch(k -> ownText(x).contains("new " + k + "("))))
+        continue; // no motor created here (or in its IO classes): nothing to limit
+      if (mentions(group, LIMITS)) continue;
+      add("MECH-NO-LIMIT", "low", t.file, t.line, t.simple,
+          t.simple + " looks like a position mechanism (" + (byControl ? "it uses position control"
+              : "by its name") + "), but no soft limit, limit switch or clamp on its setpoint was"
+              + " found in it, its IO classes or the configs they use. A wrong setpoint, a sensor"
+              + " that reads wrong, or a bug can then drive it into its hard stop and break"
+              + " something. Set soft limits to the mechanism's real range (and check them on the"
+              + " robot), or clamp every setpoint with MathUtil.clamp(...).",
+          lineText(t.cu, t.line));
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // UNITS-MIX
+  // ---------------------------------------------------------------------------------------------
+
+  static final Set<String> DEG_WORDS = Set.of("deg", "degs", "degree", "degrees");
+  static final Set<String> RAD_WORDS = Set.of("rad", "rads", "radian", "radians");
+
+  /** The words of a camelCase or snake_case name, lower case. */
+  static List<String> words(String name) {
+    List<String> out = new ArrayList<>();
+    for (String w : name.split("_|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])"))
+      if (!w.isEmpty()) out.add(w.toLowerCase(Locale.ROOT));
+    return out;
+  }
+
+  /** "deg", "rad" or null, from the name of a variable, field or getter. */
+  static String unitOf(ExpressionTree e) {
+    if (e instanceof ParenthesizedTree p) return unitOf(p.getExpression());
+    if (e instanceof UnaryTree u) return unitOf(u.getExpression());
+    String name = null;
+    if (e instanceof IdentifierTree id) name = id.getName().toString();
+    else if (e instanceof MemberSelectTree ms) name = ms.getIdentifier().toString();
+    else if (e instanceof MethodInvocationTree mi && mi.getArguments().isEmpty()) {
+      name = methodName(mi);
+      if (name.equals("getDegrees")) return "deg";
+      if (name.equals("getRadians")) return "rad";
+      if (!name.startsWith("get")) return null;
+    }
+    if (name == null) return null;
+    List<String> w = words(name);
+    boolean deg = w.stream().anyMatch(DEG_WORDS::contains);
+    boolean rad = w.stream().anyMatch(RAD_WORDS::contains);
+    if (deg == rad) return null; // neither, or a conversion name such as degreesToRadians
+    return deg ? "deg" : "rad";
+  }
+
+  /** Calls whose first argument must be in radians, or in degrees. */
+  static final Set<String> TAKES_RADIANS = Set.of("sin", "cos", "tan", "fromRadians", "toDegrees",
+      "radiansToDegrees", "radiansToRotations");
+  static final Set<String> TAKES_DEGREES = Set.of("fromDegrees", "toRadians", "degreesToRadians",
+      "degreesToRotations");
+
+  void checkUnits() {
+    for (TypeInfo t : types.values().stream().filter(x -> x.project && x.outer == null)
+        .sorted(Comparator.comparing(x -> x.fqn)).toList()) {
+      if (generatedOrSim(t)) continue;
+      t.tree.accept(new TreeScanner<Void, Void>() {
+        void report(Tree site, String text) {
+          int line = line(t.cu, site);
+          add("UNITS-MIX", "low", t.file, line, enclosing(t, site), text
+              + " WPILib's math (Math.sin, Rotation2d, kinematics) works in radians; Phoenix 6 works in"
+              + " rotations. Convert with Units.degreesToRadians(...) or Math.toRadians(...), or use"
+              + " Rotation2d.fromDegrees(...), and name each variable after its unit.",
+              lineText(t.cu, line));
+        }
+        @Override public Void visitMethodInvocation(MethodInvocationTree mi, Void v) {
+          String name = methodName(mi);
+          if (mi.getArguments().size() == 1) {
+            String unit = unitOf(mi.getArguments().get(0));
+            String arg = squash(mi.getArguments().get(0).toString());
+            if ("deg".equals(unit) && TAKES_RADIANS.contains(name))
+              report(mi, name + "(" + arg + ") needs radians, but " + arg + " is named as degrees.");
+            else if ("rad".equals(unit) && TAKES_DEGREES.contains(name))
+              report(mi, name + "(" + arg + ") needs degrees, but " + arg + " is named as radians.");
+          }
+          if (mi.getMethodSelect() instanceof MemberSelectTree ms && name.equals("of")
+              && mi.getArguments().size() == 1) {
+            String unitType = ms.getExpression().toString();
+            String unit = unitOf(mi.getArguments().get(0));
+            String arg = squash(mi.getArguments().get(0).toString());
+            if (unitType.endsWith("Radians") && "deg".equals(unit))
+              report(mi, unitType + ".of(" + arg + ") treats a value named as degrees as radians.");
+            else if (unitType.endsWith("Degrees") && "rad".equals(unit))
+              report(mi, unitType + ".of(" + arg + ") treats a value named as radians as degrees.");
+          }
+          return super.visitMethodInvocation(mi, v);
+        }
+        @Override public Void visitNewClass(NewClassTree nc, Void v) {
+          String type = simpleOf(nc.getIdentifier().toString());
+          if (type.equals("Rotation2d") && nc.getArguments().size() == 1
+              && "deg".equals(unitOf(nc.getArguments().get(0)))) {
+            String arg = squash(nc.getArguments().get(0).toString());
+            report(nc, "new Rotation2d(" + arg + ") takes radians, but " + arg + " is named as degrees.");
+          }
+          return super.visitNewClass(nc, v);
+        }
+        @Override public Void visitBinary(BinaryTree b, Void v) {
+          if (Set.of(Tree.Kind.PLUS, Tree.Kind.MINUS, Tree.Kind.LESS_THAN, Tree.Kind.GREATER_THAN,
+              Tree.Kind.LESS_THAN_EQUAL, Tree.Kind.GREATER_THAN_EQUAL).contains(b.getKind())) {
+            String l = unitOf(b.getLeftOperand()), r = unitOf(b.getRightOperand());
+            if (l != null && r != null && !l.equals(r))
+              report(b, "\"" + squash(b.toString()) + "\" combines a value named in degrees with one"
+                  + " named in radians.");
+          }
+          return super.visitBinary(b, v);
+        }
+        @Override public Void visitAssignment(AssignmentTree a, Void v) {
+          String l = unitOf(a.getVariable()), r = unitOf(a.getExpression());
+          if (l != null && r != null && !l.equals(r))
+            report(a, "\"" + squash(a.toString()) + "\" stores a value named in "
+                + (r.equals("deg") ? "degrees" : "radians") + " in one named in "
+                + (l.equals("deg") ? "degrees" : "radians") + ".");
+          return super.visitAssignment(a, v);
+        }
+        @Override public Void visitVariable(VariableTree vt, Void v) {
+          if (vt.getInitializer() != null) {
+            List<String> w = words(vt.getName().toString());
+            boolean deg = w.stream().anyMatch(DEG_WORDS::contains), rad = w.stream().anyMatch(RAD_WORDS::contains);
+            String l = deg == rad ? null : deg ? "deg" : "rad";
+            String r = unitOf(vt.getInitializer());
+            if (l != null && r != null && !l.equals(r))
+              report(vt, vt.getName() + " is named in " + (l.equals("deg") ? "degrees" : "radians")
+                  + " but is set from " + squash(vt.getInitializer().toString()) + ", named in "
+                  + (r.equals("deg") ? "degrees" : "radians") + ".");
+          }
+          return super.visitVariable(vt, v);
+        }
+      }, null);
+    }
   }
 
   // ---------------------------------------------------------------------------------------------

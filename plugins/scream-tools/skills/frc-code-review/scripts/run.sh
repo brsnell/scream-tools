@@ -78,4 +78,4 @@ if [ -z "$java" ]; then
 fi
 
 # A larger thread stack keeps deeply nested source (long builder chains) from overflowing the parser.
-exec "$java" -Xss16m "$tool" "$@"
+exec "$java" -Xss16m "$tool" --references "$here/../references" "$@"
