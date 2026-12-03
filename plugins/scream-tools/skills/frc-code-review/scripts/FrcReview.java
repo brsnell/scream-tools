@@ -37,7 +37,7 @@ import javax.tools.*;
 
 public class FrcReview extends RobotModel {
 
-  static final String VERSION = "1.1.0";
+  static final String VERSION = "1.2.0";
 
   // ---------------------------------------------------------------------------------------------
   // Rules
@@ -57,6 +57,9 @@ public class FrcReview extends RobotModel {
         new Rule("CMD-NO-REQUIREMENT", "must-fix", "Command drives a subsystem it does not require"),
         new Rule("CMD-NEVER-ENDS", "should-fix", "Command started by a button never ends"),
         new Rule("MOTOR-NO-CURRENT-LIMIT", "should-fix", "Motor controller without a current limit"),
+        new Rule("LOOP-ALLOC", "should-fix", "Hardware, controllers or objects created every loop"),
+        new Rule("MOTOR-SET-IN-PERIODIC", "should-fix", "A subsystem's periodic() sets a motor output"),
+        new Rule("FLOAT-EQ", "should-fix", "Decimal numbers compared with == or !="),
         new Rule("SWALLOWED-EXCEPTION", "should-fix", "Empty catch block"),
         new Rule("MERGE-MARKER", "must-fix", "Leftover merge-conflict marker"),
         new Rule("VENDOR-MISMATCH", "should-fix", "Vendordep from a different season")))
@@ -224,10 +227,13 @@ public class FrcReview extends RobotModel {
     checkRequirements();
     checkNeverEnds();
     checkCurrentLimits();
+    checkMotorSetInPeriodic();
+    checkFloatEquality();
     checkEmptyCatch();
     checkMergeMarkers();
     checkVendordeps();
 
+    dropVendored();
     applySettings(settings);
     List<Finding> shown = filter(only);
     shown.sort(Comparator.comparingInt((Finding f) -> SEVERITY_ORDER.indexOf(f.severity))
@@ -416,6 +422,22 @@ public class FrcReview extends RobotModel {
       }
   }
 
+  /** Helper files teams copy in unchanged from a vendor: findings there are not the team's code. */
+  static final Set<String> VENDORED_FILES = Set.of("LimelightHelpers.java");
+
+  void dropVendored() {
+    Set<String> skipped = new TreeSet<>();
+    findings.removeIf(f -> {
+      String name = Path.of(f.file).getFileName().toString();
+      if (!VENDORED_FILES.contains(name)) return false;
+      skipped.add(name);
+      return true;
+    });
+    if (!skipped.isEmpty())
+      warnings.add("Findings in " + String.join(", ", skipped) + " were left out: it is a vendor's"
+          + " helper file copied into the project, not the team's own code.");
+  }
+
   List<Finding> filter(List<String> only) {
     if (only.isEmpty()) return new ArrayList<>(findings);
     Set<String> keep = only.stream().map(FrcReview::normalizePath).collect(Collectors.toSet());
@@ -596,6 +618,7 @@ public class FrcReview extends RobotModel {
       }
       @Override public Void visitNewClass(NewClassTree nc, Void v) {
         if (OTHER_THREAD.contains(simpleOf(nc.getIdentifier().toString()))) return null;
+        inspectNew(t, nc, ctx, path);
         return super.visitNewClass(nc, v);
       }
       @Override public Void visitMethodInvocation(MethodInvocationTree mi, Void v) {
@@ -1545,6 +1568,346 @@ public class FrcReview extends RobotModel {
         for (Tree m : motors.subList(1, motors.size()))
           f.related.add(related(t.file, line(t.cu, m), "another motor controller without a limit"));
     }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // LOOP-ALLOC (called from scanBody for code that runs every loop)
+  // ---------------------------------------------------------------------------------------------
+
+  /** Hardware objects: creating one again every loop re-opens the device or port. */
+  static final Set<String> HARDWARE = new HashSet<>(List.of("DigitalInput", "DigitalOutput",
+      "AnalogInput", "AnalogOutput", "AnalogPotentiometer", "Encoder", "DutyCycleEncoder",
+      "AnalogEncoder", "DutyCycle", "Counter", "Ultrasonic", "Servo", "Solenoid", "DoubleSolenoid",
+      "Compressor", "PneumaticHub", "PneumaticsControlModule", "PowerDistribution", "Relay",
+      "PWMSparkMax", "PWMSparkFlex", "PWMTalonFX", "PWMTalonSRX", "PWMVictorSPX", "Spark", "Talon",
+      "VictorSP", "Jaguar", "AddressableLED", "XboxController", "CommandXboxController", "Joystick",
+      "CommandJoystick", "PS4Controller", "CommandPS4Controller", "PS5Controller",
+      "CommandPS5Controller", "GenericHID", "CommandGenericHID", "ADXRS450_Gyro", "AHRS",
+      "ColorSensorV3", "Rev2mDistanceSensor"));
+  /** Objects that keep state between loops: a new one each loop starts from zero every time. */
+  static final Set<String> STATEFUL = Set.of("PIDController", "ProfiledPIDController",
+      "SimpleMotorFeedforward", "ArmFeedforward", "ElevatorFeedforward", "TrapezoidProfile",
+      "ExponentialProfile", "SlewRateLimiter", "LinearFilter", "MedianFilter", "Debouncer", "Timer",
+      "BangBangController", "HolonomicDriveController", "LTVUnicycleController",
+      "RamseteController", "PPHolonomicDriveController", "SparkClosedLoopController");
+  /** Phoenix 6 control requests: meant to be created once and updated with withX(...). */
+  static final Pattern CONTROL_REQUEST = Pattern.compile("DutyCycleOut|VoltageOut|TorqueCurrentFOC"
+      + "|(Position|Velocity|MotionMagic\\w*|DynamicMotionMagic\\w*)(Voltage|DutyCycle|TorqueCurrentFOC)"
+      + "|Follower|StaticBrake|NeutralOut|CoastOut|MusicTone|DifferentialDutyCycle|DifferentialVoltage");
+  static final Set<String> COLLECTIONS = Set.of("ArrayList", "LinkedList", "HashMap", "TreeMap",
+      "LinkedHashMap", "HashSet", "TreeSet", "LinkedHashSet", "ArrayDeque");
+
+  void inspectNew(TypeInfo t, NewClassTree nc, Context ctx, String path) {
+    if (!ctx.everyLoop() || nc.getClassBody() != null) return;
+    String type = simpleOf(nc.getIdentifier().toString().replaceAll("<.*>", ""));
+    int line = line(t.cu, nc);
+    String symbol = enclosing(t, nc);
+    String why;
+    String confidence = loopConfidence();
+    boolean small = false;
+    if (HARDWARE.contains(type) || CAN_KIND.containsKey(type)) {
+      why = "creates a new " + type + " every loop. Each one opens the device or port again: WPILib"
+          + " stops the program with an \"already allocated\" error, or the robot floods the CAN bus."
+          + " Create it once, as a field, and use that field here.";
+    } else if (STATEFUL.contains(type)) {
+      why = "creates a new " + type + " every loop, so it forgets everything between loops (the"
+          + " integral and the last error, the profile's progress, the filter's history, the time"
+          + " already counted) and does not do its job. Create it once, as a field.";
+    } else if (CONTROL_REQUEST.matcher(type).matches()) {
+      why = "creates a new " + type + " control request every loop. Phoenix 6 requests are meant to be"
+          + " created once, as a field, and updated with withX(...): this makes garbage 50 times a"
+          + " second, which can cause loop overruns.";
+      small = true;
+    } else if (COLLECTIONS.contains(type)) {
+      why = "creates a new " + type + " every loop, which makes garbage 50 times a second and can cause"
+          + " loop overruns. Create it once and clear() it, if it is needed every loop.";
+      small = true;
+    } else {
+      return;
+    }
+    if (small) {
+      // Garbage is one problem per method: report the first and list the rest.
+      Finding first = allocGroups.get(t.file + "|" + symbol);
+      if (first != null) {
+        if (first.related.stream().noneMatch(r -> Integer.valueOf(line).equals(r.get("line"))))
+          first.related.add(related(t.file, line, "also creates a new " + type + " every loop"));
+        return;
+      }
+      confidence = "medium";
+    }
+    Finding f = add("LOOP-ALLOC", confidence, t.file, line, symbol,
+        "This " + why + " " + where(ctx, path) + guardNote(), lineText(t.cu, line));
+    if (f != null) {
+      if (small) {
+        f.severity = "small-thing";
+        allocGroups.put(t.file + "|" + symbol, f);
+      }
+      f.related.add(related(ctx.entryFile(), ctx.entryLine(), "called from " + ctx.entry()));
+    }
+  }
+
+  final Map<String, Finding> allocGroups = new HashMap<>();
+
+  // ---------------------------------------------------------------------------------------------
+  // MOTOR-SET-IN-PERIODIC
+  // ---------------------------------------------------------------------------------------------
+
+  static final Set<String> MOTOR_TYPES = new HashSet<>(List.of("TalonFX", "TalonFXS", "TalonSRX",
+      "WPI_TalonFX", "WPI_TalonSRX", "VictorSPX", "WPI_VictorSPX", "SparkMax", "SparkFlex",
+      "CANSparkMax", "CANSparkFlex", "PWMSparkMax", "PWMSparkFlex", "PWMTalonFX", "PWMTalonSRX",
+      "PWMVictorSPX", "Spark", "Talon", "VictorSP", "MotorController", "MotorControllerGroup",
+      "PWMMotorController"));
+  static final Set<String> MOTOR_OUTPUT_CALLS = Set.of("set", "setVoltage", "setControl", "stopMotor",
+      "setReference", "setSpeed");
+
+  /** The library type name of a field or local such as `motor`, or null. */
+  String declaredTypeName(TypeInfo t, Tree scope, ExpressionTree e) {
+    String name = null;
+    if (e instanceof IdentifierTree id) name = id.getName().toString();
+    else if (e instanceof MemberSelectTree ms && ms.getExpression() instanceof IdentifierTree id
+        && id.getName().contentEquals("this")) name = ms.getIdentifier().toString();
+    if (name == null) return null;
+    String n = name;
+    if (scope != null && !(e instanceof MemberSelectTree)) {
+      String[] found = {null};
+      scope.accept(new TreeScanner<Void, Void>() {
+        @Override public Void visitVariable(VariableTree vt, Void v) {
+          if (found[0] == null && vt.getName().contentEquals(n) && vt.getType() != null)
+            found[0] = vt.getType().toString();
+          return super.visitVariable(vt, v);
+        }
+        @Override public Void visitClass(ClassTree node, Void v) { return null; }
+      }, null);
+      if (found[0] != null) return simpleOf(found[0].replaceAll("<.*>", ""));
+    }
+    FieldInfo f = findField(t, name);
+    return f == null || f.typeText == null ? null : simpleOf(f.typeText.replaceAll("<.*>", ""));
+  }
+
+  record MotorCall(TypeInfo type, MethodInvocationTree call, String path, MethodInvocationTree top) {}
+
+  /** The first motor-output call reached from body, following calls into project code. */
+  MotorCall findMotorOutput(TypeInfo t, MethodTree scope, Tree body, int depth, Set<String> visited,
+      String path) {
+    if (body == null || depth > MAX_DEPTH) return null;
+    MotorCall[] found = {null};
+    body.accept(new TreeScanner<Void, Void>() {
+      @Override public Void visitMethodInvocation(MethodInvocationTree mi, Void v) {
+        if (found[0] != null) return null;
+        String name = methodName(mi);
+        ExpressionTree sel = mi.getMethodSelect();
+        if (MOTOR_OUTPUT_CALLS.contains(name) && sel instanceof MemberSelectTree ms
+            && MOTOR_TYPES.contains(String.valueOf(declaredTypeName(t, scope, ms.getExpression())))) {
+          found[0] = new MotorCall(t, mi, path, mi);
+          return null;
+        }
+        TypeInfo target = null;
+        if (sel instanceof IdentifierTree) target = t;
+        else if (sel instanceof MemberSelectTree ms) target = receiverType(t, ms.getExpression());
+        if (target != null && !isCommandFactoryCall(name)) {
+          for (Map.Entry<TypeInfo, MethodInfo> e : implementations(target, name)) {
+            String key = e.getKey().fqn + "#" + name + "#" + e.getValue().line;
+            if (!visited.add(key)) continue;
+            MotorCall r = findMotorOutput(e.getKey(), e.getValue().tree, e.getValue().tree.getBody(),
+                depth + 1, visited, path + " → " + e.getKey().simple + "." + name);
+            if (r != null) {
+              found[0] = depth == 0 ? new MotorCall(r.type(), r.call(), r.path(), mi) : r;
+              return null;
+            }
+          }
+        }
+        return super.visitMethodInvocation(mi, v);
+      }
+      @Override public Void visitLambdaExpression(LambdaExpressionTree node, Void v) { return null; }
+      @Override public Void visitClass(ClassTree node, Void v) { return null; }
+    }, null);
+    return found[0];
+  }
+
+  void checkMotorSetInPeriodic() {
+    for (TypeInfo t : types.values().stream().filter(x -> x.project && isSubsystem(x))
+        .sorted(Comparator.comparing(x -> x.fqn)).toList()) {
+      for (MethodInfo m : methodsNamed(t, "periodic")) {
+        if (!m.paramTypeNames.isEmpty() || m.tree.getBody() == null) continue;
+        MotorCall mc = findMotorOutput(t, m.tree, m.tree.getBody(), 0, new HashSet<>(),
+            t.simple + ".periodic");
+        if (mc == null) continue;
+        int line = line(t.cu, mc.top());
+        String call = mc.call().getMethodSelect() + "(...)";
+        boolean direct = mc.type() == t && mc.top() == mc.call();
+        Finding f = add("MOTOR-SET-IN-PERIODIC", "medium", t.file, line, t.simple + ".periodic",
+            t.simple + ".periodic() sets a motor output (" + call
+                + (direct ? "" : ", reached through " + mc.path()) + "), and periodic() runs every"
+                + " loop whatever command is running. Commands for " + t.simple + " then fight it:"
+                + " one sets the motor, periodic() sets it back. Drive the motor from commands"
+                + " (run(...), runEnd(...)) and the default command instead. If " + t.simple + " is a"
+                + " state machine on purpose (commands set a wanted state and periodic() applies it),"
+                + " that is a valid design: add MOTOR-SET-IN-PERIODIC to ignore in the team's code"
+                + " review rules.",
+            lineText(t.cu, line));
+        if (f != null && !direct)
+          f.related.add(related(mc.type().file, line(mc.type().cu, mc.call()), "sets the motor: " + call));
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // FLOAT-EQ
+  // ---------------------------------------------------------------------------------------------
+
+  /** Library methods that return a double (or float). `get` is left out: DigitalInput.get() is boolean. */
+  static final Set<String> DOUBLE_GETTERS = Set.of("getValueAsDouble", "getAsDouble", "getDistance",
+      "getRate", "getDegrees", "getRadians", "getRotations", "getFPGATimestamp", "getMatchTime",
+      "getVoltage", "getBusVoltage", "getOutputCurrent", "getAppliedOutput", "getPosition",
+      "getVelocity", "getX", "getY", "getZ", "getNorm", "getAngle", "getYaw", "getPitch", "getRoll",
+      "getLeftX", "getLeftY", "getRightX", "getRightY", "getLeftTriggerAxis", "getRightTriggerAxis",
+      "getRawAxis", "getAbsolutePosition", "getSetpoint", "getPositionError", "getVelocityError",
+      "getTimestamp", "getSeconds", "getAverageVoltage", "getTemperature", "getMotorTemperature");
+  static final Set<String> MATH_DOUBLE = Set.of("sqrt", "sin", "cos", "tan", "asin", "acos", "atan",
+      "atan2", "pow", "hypot", "toRadians", "toDegrees", "exp", "log", "log10", "cbrt", "signum",
+      "copySign", "floor", "ceil", "rint", "random", "IEEEremainder", "clamp", "applyDeadband",
+      "inputModulus", "angleModulus", "interpolate");
+  static final Set<String> FLOATING = Set.of("double", "float", "Double", "Float");
+
+  /** True when the expression is known to be a double or float. */
+  boolean floating(TypeInfo t, Tree scope, ExpressionTree e) {
+    if (e instanceof ParenthesizedTree p) return floating(t, scope, p.getExpression());
+    if (e instanceof LiteralTree lt)
+      return lt.getKind() == Tree.Kind.DOUBLE_LITERAL || lt.getKind() == Tree.Kind.FLOAT_LITERAL;
+    if (e instanceof TypeCastTree c) return FLOATING.contains(c.getType().toString());
+    if (e instanceof UnaryTree u) return floating(t, scope, u.getExpression());
+    if (e instanceof BinaryTree b) {
+      switch (b.getKind()) {
+        case PLUS, MINUS, MULTIPLY, DIVIDE, REMAINDER:
+          return floating(t, scope, b.getLeftOperand()) || floating(t, scope, b.getRightOperand());
+        default:
+          return false;
+      }
+    }
+    if (e instanceof ConditionalExpressionTree c)
+      return floating(t, scope, c.getTrueExpression()) || floating(t, scope, c.getFalseExpression());
+    if (e instanceof IdentifierTree || e instanceof MemberSelectTree) {
+      String type = declaredTypeName(t, scope, e);
+      if (type == null && e instanceof MemberSelectTree ms && ms.getExpression() instanceof IdentifierTree q) {
+        // A constant such as Constants.kMaxSpeed or MathUtil-free static field.
+        TypeInfo owner = resolve(q.getName().toString(), t);
+        FieldInfo f = owner == null ? null : owner.fields.get(ms.getIdentifier().toString());
+        if (f != null) type = f.typeText;
+      }
+      return type != null && FLOATING.contains(type);
+    }
+    if (e instanceof MethodInvocationTree mi) {
+      String name = methodName(mi);
+      ExpressionTree sel = mi.getMethodSelect();
+      if (sel instanceof MemberSelectTree ms && (ms.getExpression().toString().equals("Math")
+          || ms.getExpression().toString().equals("MathUtil"))) {
+        if (MATH_DOUBLE.contains(name)) return true;
+        if (Set.of("abs", "min", "max").contains(name))
+          return mi.getArguments().stream().anyMatch(a -> floating(t, scope, a));
+        return false;
+      }
+      TypeInfo owner = sel instanceof IdentifierTree ? t
+          : sel instanceof MemberSelectTree ms ? receiverType(t, ms.getExpression()) : null;
+      if (owner != null) {
+        List<MethodInfo> ms = new ArrayList<>(methodsNamed(owner, name));
+        for (TypeInfo s : parsedSupertypes(owner, new HashSet<>())) ms.addAll(methodsNamed(s, name));
+        for (MethodInfo m : ms)
+          if (m.tree.getParameters().size() == mi.getArguments().size())
+            return FLOATING.contains(String.valueOf(m.returnType));
+        return false;
+      }
+      return DOUBLE_GETTERS.contains(name) && mi.getArguments().size() <= 1;
+    }
+    return false;
+  }
+
+  void checkFloatEquality() {
+    for (TypeInfo t : types.values().stream().filter(x -> x.project)
+        .sorted(Comparator.comparing(x -> x.fqn)).toList()) {
+      for (Tree member : t.tree.getMembers()) {
+        if (member instanceof ClassTree) continue;
+        if (member instanceof MethodTree mt && (mt.getName().contentEquals("equals")
+            || mt.getName().contentEquals("hashCode") || mt.getName().contentEquals("compareTo")))
+          continue;
+        member.accept(new TreeScanner<Void, Void>() {
+          // Several comparisons in one statement (a == 0.0 && b == 0.0) are one finding.
+          Tree statement;
+          Finding inStatement;
+          @Override public Void scan(Tree tree, Void v) {
+            if (!(tree instanceof StatementTree) || tree instanceof BlockTree) return super.scan(tree, v);
+            Tree outerStatement = statement;
+            Finding outerFinding = inStatement;
+            statement = tree;
+            inStatement = null;
+            try { return super.scan(tree, v); }
+            finally { statement = outerStatement; inStatement = outerFinding; }
+          }
+          @Override public Void visitBinary(BinaryTree b, Void v) {
+            if ((b.getKind() == Tree.Kind.EQUAL_TO || b.getKind() == Tree.Kind.NOT_EQUAL_TO)
+                && !b.getLeftOperand().toString().equals(b.getRightOperand().toString())
+                && !isNull(b.getLeftOperand()) && !isNull(b.getRightOperand())
+                && (floating(t, member, b.getLeftOperand()) || floating(t, member, b.getRightOperand()))
+                && (measured(b.getLeftOperand()) || measured(b.getRightOperand()))) {
+              int line = line(t.cu, b);
+              String op = b.getKind() == Tree.Kind.EQUAL_TO ? "==" : "!=";
+              // A reading compared with exactly zero is often a deliberate "stopped" or "no data"
+              // check: a lead to confirm. A reading compared with a target is the classic bug.
+              boolean zero = isZero(b.getLeftOperand()) || isZero(b.getRightOperand());
+              if (inStatement != null) {
+                inStatement.related.add(related(t.file, line, "also compares exactly: " + squash(b.toString())));
+                if (!zero) inStatement.confidence = "medium";
+                return super.visitBinary(b, v);
+              }
+              inStatement = add("FLOAT-EQ", zero ? "low" : "medium", t.file, line, enclosing(t, b),
+                  "\"" + squash(b.toString()) + "\" compares decimal numbers exactly. After any"
+                      + " calculation or sensor reading, two values that should match differ in the"
+                      + " last digits, so " + op + " is " + (op.equals("==") ? "almost never true"
+                      : "almost always true") + ". Compare with a tolerance instead: "
+                      + "MathUtil.isNear(expected, actual, tolerance) or Math.abs(a - b) < tolerance.",
+                  lineText(t.cu, line));
+            }
+            return super.visitBinary(b, v);
+          }
+          @Override public Void visitClass(ClassTree node, Void v) { return null; }
+        }, null);
+      }
+    }
+  }
+
+  /** Names of values that come from a sensor or a calculation, not a flag or a config value. */
+  static final Pattern MEASURED_NAME = Pattern.compile("(?i).*(velocity|speed|position|angle|rpm|rps"
+      + "|distance|height|current|voltage|error|setpoint|rotations|degrees|radians|meters|persecond"
+      + "|heading|output|power|effort).*");
+  static final Set<String> MEASURED_GETTERS = Set.of("getValueAsDouble", "getDistance", "getRate",
+      "getDegrees", "getRadians", "getRotations", "getVoltage", "getBusVoltage", "getOutputCurrent",
+      "getAppliedOutput", "getPosition", "getVelocity", "getAngle", "getYaw", "getPitch", "getRoll",
+      "getAbsolutePosition", "getPositionError", "getVelocityError", "getX", "getY", "getNorm");
+
+  /** True for a sensor reading, a calculation, or a variable named like one. */
+  boolean measured(ExpressionTree e) {
+    if (e instanceof ParenthesizedTree p) return measured(p.getExpression());
+    if (e instanceof UnaryTree u) return measured(u.getExpression());
+    if (e instanceof BinaryTree b)
+      return Set.of(Tree.Kind.PLUS, Tree.Kind.MINUS, Tree.Kind.MULTIPLY, Tree.Kind.DIVIDE).contains(b.getKind());
+    if (e instanceof MethodInvocationTree mi) {
+      String n = methodName(mi);
+      if (MEASURED_GETTERS.contains(n)) return true;
+      ExpressionTree sel = mi.getMethodSelect();
+      if (sel instanceof MemberSelectTree ms && ms.getExpression().toString().equals("Math")) return true;
+      return n.startsWith("get") && MEASURED_NAME.matcher(n).matches();
+    }
+    String name = e instanceof IdentifierTree id ? id.getName().toString()
+        : e instanceof MemberSelectTree ms ? ms.getIdentifier().toString() : null;
+    return name != null && !name.equals(name.toUpperCase(Locale.ROOT)) && MEASURED_NAME.matcher(name).matches();
+  }
+
+  static boolean isZero(ExpressionTree e) {
+    if (e instanceof ParenthesizedTree p) return isZero(p.getExpression());
+    return e instanceof LiteralTree lt && lt.getValue() instanceof Number n && n.doubleValue() == 0;
+  }
+
+  static boolean isNull(ExpressionTree e) {
+    return e instanceof LiteralTree lt && lt.getKind() == Tree.Kind.NULL_LITERAL;
   }
 
   // ---------------------------------------------------------------------------------------------

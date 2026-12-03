@@ -11,4 +11,9 @@ public class ArmIOReal implements ArmIO {
   public void updateInputs() {
     motor.setSmartCurrentLimit(40); // planted: LOOP-CONFIG through an IO interface
   }
+
+  @Override
+  public void setVoltage(double volts) {
+    motor.setVoltage(volts);
+  }
 }

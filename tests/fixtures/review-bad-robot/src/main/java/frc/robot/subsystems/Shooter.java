@@ -56,4 +56,22 @@ public class Shooter extends SubsystemBase {
     }
     wasAtSpeed = atSpeed;
   }
+
+  private static final double TARGET_RPS = 60.0;
+  private double kP = 0.1;
+  private double lastKP = 0.1;
+  private int shots = 0;
+
+  public boolean atTarget() {
+    return leader.getVelocity().getValueAsDouble() == TARGET_RPS; // planted: FLOAT-EQ
+  }
+
+  public void applyTuning() {
+    if (kP != lastKP) { // fine: change detection on a tuning value, exact on purpose
+      lastKP = kP;
+    }
+    if (shots == 3) { // fine: whole numbers
+      shots = 0;
+    }
+  }
 }

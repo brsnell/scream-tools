@@ -10,4 +10,7 @@ public class ArmIOSim implements ArmIO {
 
   @Override
   public void updateInputs() {}
+
+  @Override
+  public void setVoltage(double volts) {}
 }

@@ -49,6 +49,9 @@ nothing; one where the student finds and fixes their own bug teaches a lot.
 | `CMD-NO-REQUIREMENT` | "If another command for this subsystem starts while this one is running, which one controls the motor?" |
 | `CMD-NEVER-ENDS` | "After the driver presses this button, what makes the command stop? What can the mechanism do after that?" |
 | `MOTOR-NO-CURRENT-LIMIT` | "What happens to the current in this motor if the mechanism jams against a hard stop?" |
+| `LOOP-ALLOC` | "This line runs 50 times a second. What does the PID controller remember from the last loop when it's brand new every time?" |
+| `MOTOR-SET-IN-PERIODIC` | "Your command sets this motor, and `periodic()` sets it too. Which one wins, and when?" |
+| `FLOAT-EQ` | "How likely is it that the speed reads exactly 60.000000 at the moment this line runs?" |
 | `SWALLOWED-EXCEPTION` | "If reading this file fails at an event, how would you find out?" |
 | `MERGE-MARKER` | "What do the `<<<<<<<` and `>>>>>>>` lines mean? Which version should stay?" |
 | `VENDOR-MISMATCH` | "Which season is this library for, and which season is WPILib set to?" |

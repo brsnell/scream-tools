@@ -106,6 +106,12 @@ check "review: an endless command that requires nothing is high confidence" "$wo
   'It requires no subsystem, so no other command can interrupt it'
 check "review: inline commands missing a requirement are grouped per method" "$work/bad.json" \
   '2 inline commands here drive Shooter'
+check "review: garbage made every loop is a small thing, grouped per method" "$work/bad.json" \
+  'also creates a new ArrayList every loop'
+check "review: a motor set from periodic() points at where the motor is set" "$work/bad.json" \
+  'sets the motor: motor.setVoltage'
+check "review: findings in a vendored LimelightHelpers.java are left out" "$work/bad.json" \
+  'Findings in LimelightHelpers.java were left out'
 check "review: alternative IO classes sharing a CAN ID are not reported" "$work/bad.json" \
   'shared only by alternative implementations'
 # A print inside an if (printed only on a change) is a medium-confidence lead, not a high one.
