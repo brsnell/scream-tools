@@ -185,8 +185,7 @@ other details still need work.
 For PRs, read the actual description for scope, rationale and testing. Attribute claimed test
 results to the author. Check whether the commits separate coherent changes, such as setup, mechanisms
 and integration. Use commit subjects and, as needed, `git log --stat <base>..FETCH_HEAD` to verify
-the split. Mention one specific example from each evidence source that merits praise. Group
-related examples in short bullets so the praise can cover both code and how the PR was put together.
+the split. Select the strongest examples and group related strengths in short bullets.
 
 ## 6. Team rules
 
@@ -205,43 +204,37 @@ files set the same setting). See `references/team-rules.md` for the format.
 ### Mentor mode
 
 ```
-FRC code review: <target> (<season>, <command framework>)
-
 Summary
-<One or two sentences on the goal, highest-impact risks and what to address first.>
+<Identify the target, goal and first priority in one sentence.>
 
 What this changes on the robot
-- <only when reviewing changes: from behaviorDiff, in plain words: "A now runs intake.collect()
-  instead of intake.pulse()", "Elevator kP 8 → 40", "new TalonFX on CAN ID 14 (Shooter.feeder)".
-  Gains, limits, speeds and CAN IDs first; group many auto or path file changes into one line>
+- <Group driver controls and mechanism changes from behaviorDiff in one or two bullets.>
 
 Must fix before the next match
-1. <file>:<line>: <what is wrong>. <what it does on the robot>. <what to do>.
+- <file:line, robot effect and smallest practical fix>
 
 Should fix
-...
+- <likely bugs or robot-loop health>
 
 Small things
-...
+- <clarity or style>
 
 Done well
-- <specific strengths across the code, PR description and commit history, where available>
-
-Checked and fine
-- <scan leads dropped after reading the code, and why, briefly>
+- <specific strengths with evidence>
 ```
 
-- Must fix: can damage the robot, loses a match, does not match the requirements, or will not build.
-  Should fix: likely bugs and robot-loop health. Small things: clarity and style.
-- One finding per problem, worst first. Group repeats ("all four motors in `Intake.java` lack current
-  limits") instead of repeating a comment.
-- Keep each must-fix item to one or two sentences. Include the location, the effect on the robot
-  and the smallest practical next step. Avoid repeating the same fix across related findings.
-- Use at most two fenced fix code blocks in the entire report, only when the code makes a fix
-  substantially clearer. Use short prose for the other fixes. Keep behavior changes and lower
-  priority findings to short bullets.
-- Leave out empty sections. Never invent findings to fill one.
-- Pass on the scan's `warnings` at the end, in one or two lines.
+- Aim for 60 lines or fewer for a typical PR, including headings, blank lines and code. Before
+  delivering, count the lines and tighten any overlong draft while preserving confirmed issues.
+- Use one or two sentences per item. Give the details once, under the highest applicable
+  severity. Fold related findings into one item, such as the units and gear ratio in a speed
+  conversion, or a command's ownership and cleanup.
+- Reserve Must fix for risks of damage, match loss, unmet requirements or build failure.
+  Describe the intended behavior in the behavior section and explain defects in the findings.
+- Use at most two fenced fix code blocks in the entire report, each at most three lines of code.
+  Prefer a short instruction when it conveys the fix.
+- Include only follow-ups grounded in the reviewed code. Omit speculative deployment checks.
+- Omit empty sections. If applicable, add one short “Checked and fine” note for dropped leads
+  and pass on scan warnings in one or two lines at the end.
 - If the user asks, write the report to `CODE-REVIEW.md`. For a PR, close with “I can write this to
   `CODE-REVIEW.md` or post it as a review on PR #<number> if you want.”
 - Treat the closing line as an offer only. This skill never submits a GitHub review or comment.

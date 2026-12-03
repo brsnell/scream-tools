@@ -99,12 +99,26 @@ check "review workflow: praise covers authored PR description and commit scope" 
 
 check "review workflow: mentor has a two-block fix-code limit" "$skill/SKILL.md" \
   'at most two fenced fix code blocks in the entire report'
-summary_line=$(awk '/^Summary$/ { print NR; exit }' "$skill/SKILL.md")
-behavior_line=$(awk '/^What this changes on the robot$/ { print NR; exit }' "$skill/SKILL.md")
-if [ -n "$summary_line" ] && [ -n "$behavior_line" ] && [ "$summary_line" -lt "$behavior_line" ]; then
+check "review workflow: mentor report has a line budget" "$skill/SKILL.md" '60 lines or fewer'
+mentor_fixture="$fixtures/mentor-pr-report.md"
+expected_headings='Summary
+What this changes on the robot
+Must fix before the next match
+Should fix
+Small things
+Done well'
+for report in "$skill/SKILL.md" "$mentor_fixture"; do
+  headings=$(tr -d '\r' < "$report" | sed 's/^## //' | grep -Fx -e "$expected_headings" || true)
+  if [[ "$headings" == "$expected_headings" ]]; then
+    pass=$((pass + 1))
+  else
+    fail=$((fail + 1)); echo "FAIL: mentor section order in $report"
+  fi
+done
+if awk 'END { exit !(NR > 0 && NR <= 60) }' "$mentor_fixture"; then
   pass=$((pass + 1))
 else
-  fail=$((fail + 1)); echo "FAIL: review workflow must put the mentor summary before the details"
+  fail=$((fail + 1)); echo "FAIL: mentor fixture must fit in 60 lines including blank lines"
 fi
 
 check "review workflow: closing line offers an optional PR review" "$skill/SKILL.md" \
