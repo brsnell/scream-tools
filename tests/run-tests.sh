@@ -90,6 +90,13 @@ check "review workflow: teacher continues without waiting" "$skill/SKILL.md" \
 check "review workflow: batch teacher gives questions and hints without fixes" \
   "$skill/references/teacher-mode.md" 'no fix code or completed replacement lines'
 
+check "review workflow: PR praise reads description and history" "$skill/SKILL.md" \
+  'gh pr view <n> --json title,body,baseRefName,baseRefOid,commits'
+check "review workflow: mentor checks hardware and API documentation for praise" \
+  "$skill/SKILL.md" 'Follower control requests and Javadoc on changed public methods'
+check "review workflow: praise covers authored PR description and commit scope" \
+  "$skill/SKILL.md" 'Check whether the commits separate coherent changes'
+
 # Prints "RULE file:line" for each finding in a findings JSON (not the related locations).
 finding_list() {
   tr -d '\r' < "$1" | awk '

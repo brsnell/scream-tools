@@ -52,7 +52,7 @@ given target. With a broad target, choose one relevant subsystem or command and 
 | --- | --- |
 | Nothing | The current branch's changes against its base, plus uncommitted changes. Base: `git merge-base HEAD <default branch>` (default branch from `git symbolic-ref refs/remotes/origin/HEAD`, else `main` or `master`). If there are no changes, ask what to review. |
 | A branch name | That branch against its base. Scan it with `--ref <branch>`. Do not switch the user's branch. |
-| A pull request number | If the GitHub CLI `gh` is installed and signed in, use `gh pr view <n>` for the title, description and base branch, and `gh pr diff <n> --name-only` for the changed files. Get the code with `git fetch origin pull/<n>/head` and scan it with `--ref FETCH_HEAD`. Without `gh`, use the same `git fetch` and compare with the default branch. If the code cannot be fetched, ask the user to check the branch out, or for its name. |
+| A pull request number | If the GitHub CLI `gh` is installed and signed in, use `gh pr view <n> --json title,body,baseRefName,baseRefOid,commits` for the description, base and commit history, and `gh pr diff <n> --name-only` for the changed files. Get the code with `git fetch origin pull/<n>/head` and scan it with `--ref FETCH_HEAD`. Without `gh`, use the same `git fetch`, compare with the default branch and read the local commit range. If PR metadata is unavailable, say so. If the code cannot be fetched, ask the user to check the branch out, or for its name. |
 | A file or folder | Those files. |
 | "the whole robot" | The whole project (mentor mode). In teacher mode, ask for one subsystem or command instead. |
 
@@ -166,6 +166,20 @@ not sure an API exists or changed in that season, say so instead of guessing.
 For anything the code cannot show (wiring, motor direction, sensor placement, CAN IDs set on the
 devices), say "check on the robot" rather than guessing.
 
+### Check what went well in mentor mode
+
+Look across the whole change for specific practices worth repeating. Check command factories and
+cleanup, one-time hardware configuration, Phoenix 6 Follower control requests and Javadoc on changed public methods.
+Explain the benefit of each example and give its location. Praise the effective part even when
+neighboring code has a bug. A documented API or a follower request can be a good choice while
+other details still need work.
+
+For PRs, read the actual description for scope, rationale and testing. Attribute claimed test
+results to the author. Check whether the commits separate coherent changes, such as setup, mechanisms
+and integration. Use commit subjects and, as needed, `git log --stat <base>..FETCH_HEAD` to verify
+the split. Mention one specific example from each evidence source that merits praise. Group
+related examples in short bullets so the praise can cover both code and how the PR was put together.
+
 ## 6. Team rules
 
 Teams keep their rules in their robot project's `AGENTS.md` or `CLAUDE.md`, in a section headed
@@ -200,7 +214,7 @@ Small things
 ...
 
 Done well
-- <one to three real things, specific>
+- <specific strengths across the code, PR description and commit history, where available>
 
 Checked and fine
 - <scan leads dropped after reading the code, and why, briefly>
