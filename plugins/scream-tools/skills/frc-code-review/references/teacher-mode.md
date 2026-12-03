@@ -57,6 +57,8 @@ nothing; one where the student finds and fixes their own bug teaches a lot.
 | `CONST-MAGIC` | "If the mechanical team changes the gearbox, how many places would you have to find this number?" |
 | `MECH-NO-LIMIT` | "If a sensor reads wrong or someone types the wrong setpoint, what stops this arm before it hits the frame?" |
 | `UNITS-MIX` | "What unit is this number in? What unit does `Math.sin` expect?" |
+| `PHOENIX-RPM` | "What number should the controller receive for a request of 3000 rotations per minute?" |
+| `GEAR-RATIO-DIRECTION` | "If the motor turns 1.5 times for each flywheel turn, which shaft spins faster?" |
 | `API-DEPRECATED` | "Which season was this code written for? What does this season's library call this instead?" |
 | `SWALLOWED-EXCEPTION` | "If reading this file fails at an event, how would you find out?" |
 | `MERGE-MARKER` | "What do the `<<<<<<<` and `>>>>>>>` lines mean? Which version should stay?" |

@@ -106,6 +106,10 @@ expect "review: every planted problem found, nothing else" "$fixtures/review-bad
 "$review" --project "$bad" --out "$work/bad2.json" 2> /dev/null
 if cmp -s "$work/bad.json" "$work/bad2.json"; then pass=$((pass + 1)); else
   fail=$((fail + 1)); echo "FAIL: review output differs between two runs"; fi
+"$review" --project "$fixtures/review-velocity" --out "$work/velocity.json" 2> /dev/null
+finding_list "$work/velocity.json" | awk '/^(GEAR-RATIO-DIRECTION|PHOENIX-RPM) /' > "$work/velocity.txt"
+expect "review: RPM and ratio leads, with correct conversions left alone" \
+  "$fixtures/review-velocity.expected" "$work/velocity.txt"
 check "review: season read" "$work/bad.json" '"season": "2026"'
 check "review: related location for a call chain" "$work/bad.json" '"note": "called from Shooter.periodic"'
 check "review: an endless command that requires nothing is high confidence" "$work/bad.json" \

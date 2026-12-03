@@ -79,6 +79,8 @@ public class FrcReview extends RobotModel {
         new Rule("MECH-UNUSED", "small-thing", "Subsystem that nothing uses"),
         new Rule("CONST-MAGIC", "small-thing", "Bare numbers used as IDs, ports, gains or setpoints"),
         new Rule("MECH-NO-LIMIT", "should-fix", "Position mechanism without a soft limit, limit switch or clamp"),
+        new Rule("PHOENIX-RPM", "should-fix", "RPM passed to a Phoenix 6 velocity request"),
+        new Rule("GEAR-RATIO-DIRECTION", "should-fix", "Possible inverted motor-to-mechanism conversion"),
         new Rule("UNITS-MIX", "should-fix", "Degrees and radians mixed"),
         new Rule("API-DEPRECATED", "should-fix", "API deprecated or removed for the project's season"),
         new Rule("SWALLOWED-EXCEPTION", "should-fix", "Empty catch block"),
@@ -261,6 +263,7 @@ public class FrcReview extends RobotModel {
     checkNoStop();
     checkMechanismLimits();
     checkUnits();
+    checkPhoenixVelocity();
     checkApis();
     checkEmptyCatch();
     checkMergeMarkers();
@@ -2729,6 +2732,121 @@ public class FrcReview extends RobotModel {
       "radiansToDegrees", "radiansToRotations");
   static final Set<String> TAKES_DEGREES = Set.of("fromDegrees", "toRadians", "degreesToRadians",
       "degreesToRotations");
+
+  /** A name that indicates RPM, without also naming a conversion to or from another unit. */
+  static boolean rpmName(String name) {
+    List<String> parts = words(name);
+    return parts.contains("rpm") && Collections.disjoint(parts,
+        Set.of("to", "from", "rps", "rotations", "rad", "radians"));
+  }
+
+  static ExpressionTree unparenthesized(ExpressionTree e) {
+    while (e instanceof ParenthesizedTree p) e = p.getExpression();
+    return e;
+  }
+
+  static boolean rpmArgument(ExpressionTree e) {
+    e = unparenthesized(e);
+    if (e instanceof IdentifierTree id) return rpmName(id.getName().toString());
+    if (e instanceof MemberSelectTree ms) return rpmName(ms.getIdentifier().toString());
+    return e instanceof MethodInvocationTree mi && mi.getArguments().isEmpty()
+        && methodName(mi).startsWith("get") && rpmName(methodName(mi));
+  }
+
+  static final Pattern MOTOR_TURNS_PER_MECHANISM_TURN = Pattern.compile(
+      "(?i)\\bmotor (?:turns|rotations) per (?:flywheel|mechanism|output|wheel) (?:turn|rotation)\\b");
+
+  boolean motorTurnsPerMechanismTurn(TypeInfo t, ExpressionTree expression) {
+    ExpressionTree e = unparenthesized(expression);
+    TypeInfo owner = t;
+    String name;
+    if (e instanceof IdentifierTree id) name = id.getName().toString();
+    else if (e instanceof MemberSelectTree ms) {
+      owner = resolve(ms.getExpression().toString(), t);
+      name = ms.getIdentifier().toString();
+    } else return false;
+    if (owner == null) return false;
+    FieldInfo field = owner.fields.get(name);
+    if (field == null || !field.isStatic) return false;
+    String declaration = lineText(owner.cu, field.line);
+    int comment = declaration == null ? -1 : declaration.indexOf("//");
+    return comment >= 0 && MOTOR_TURNS_PER_MECHANISM_TURN.matcher(declaration.substring(comment)).find();
+  }
+
+  /** Raw TalonFX velocity multiplied by an explicitly documented motor-to-mechanism reduction. */
+  void checkPhoenixVelocity() {
+    // Feedback configuration may already convert the reported velocity. Leave those projects to
+    // manual review, including cases where a ratio is configured outside the class being checked.
+    boolean feedbackScaling = sources.values().stream().anyMatch(
+        s -> s.contains("SensorToMechanismRatio") || s.contains("RotorToSensorRatio"));
+    for (TypeInfo t : types.values()) {
+      if (!t.project || generatedOrSim(t) || !importsStartingWith(t, "com.ctre.phoenix6.")) continue;
+      for (Tree member : t.tree.getMembers()) {
+        if (member instanceof ClassTree) continue;
+        member.accept(new TreeScanner<Void, Void>() {
+          void report(String rule, Tree site, String message) {
+            int line = line(t.cu, site);
+            add(rule, "low", t.file, line, enclosing(t, site), message, lineText(t.cu, line));
+          }
+
+          void checkRpm(Tree site, List<? extends ExpressionTree> args) {
+            if (args.size() == 1 && rpmArgument(args.get(0)))
+              report("PHOENIX-RPM", site, "The argument name suggests RPM. The numeric"
+                  + " VelocityVoltage request expects rotations per second. Check whether this"
+                  + " value needs to be divided by 60.");
+          }
+
+          @Override public Void visitNewClass(NewClassTree nc, Void v) {
+            if (simpleOf(nc.getIdentifier().toString()).equals("VelocityVoltage")) checkRpm(nc, nc.getArguments());
+            return super.visitNewClass(nc, v);
+          }
+
+          @Override public Void visitMethodInvocation(MethodInvocationTree mi, Void v) {
+            if (methodName(mi).equals("withVelocity") && mi.getMethodSelect() instanceof MemberSelectTree ms) {
+              ExpressionTree recv = unparenthesized(ms.getExpression());
+              String type = recv instanceof NewClassTree nc ? simpleOf(nc.getIdentifier().toString())
+                  : declaredTypeName(t, member, recv);
+              if ("VelocityVoltage".equals(type)) checkRpm(mi, mi.getArguments());
+            }
+            return super.visitMethodInvocation(mi, v);
+          }
+
+          void multiplyFactors(ExpressionTree expression, List<ExpressionTree> factors) {
+            ExpressionTree e = unparenthesized(expression);
+            if (e instanceof BinaryTree b && b.getKind() == Tree.Kind.MULTIPLY) {
+              multiplyFactors(b.getLeftOperand(), factors);
+              multiplyFactors(b.getRightOperand(), factors);
+            } else factors.add(e);
+          }
+
+          boolean rawVelocity(ExpressionTree e) {
+            return e instanceof MethodInvocationTree value && methodName(value).equals("getValueAsDouble")
+                && value.getMethodSelect() instanceof MemberSelectTree accessor
+                && accessor.getExpression() instanceof MethodInvocationTree velocity
+                && methodName(velocity).equals("getVelocity")
+                && velocity.getMethodSelect() instanceof MemberSelectTree motor
+                && "TalonFX".equals(declaredTypeName(t, member, motor.getExpression()));
+          }
+
+          @Override public Void visitReturn(ReturnTree ret, Void v) {
+            if (!feedbackScaling && member instanceof MethodTree method
+                && rpmName(method.getName().toString()) && ret.getExpression() != null) {
+              List<ExpressionTree> factors = new ArrayList<>();
+              multiplyFactors(ret.getExpression(), factors);
+              if (factors.size() == 3 && factors.stream().anyMatch(this::rawVelocity)
+                  && factors.stream().anyMatch(e -> e instanceof LiteralTree lit
+                      && lit.getValue() instanceof Number n && n.doubleValue() == 60)
+                  && factors.stream().anyMatch(e -> motorTurnsPerMechanismTurn(t, e)))
+                report("GEAR-RATIO-DIRECTION", ret, "This RPM calculation multiplies TalonFX velocity"
+                    + " by a ratio documented as motor turns per mechanism turn. If the reading is"
+                    + " motor speed and the result is mechanism speed, divide by the ratio.");
+            }
+            return super.visitReturn(ret, v);
+          }
+        }, null);
+      }
+    }
+  }
 
   void checkUnits() {
     for (TypeInfo t : types.values().stream().filter(x -> x.project && x.outer == null)
