@@ -72,6 +72,17 @@ check "v3 default command set inside the mechanism" "$j" '"mechanism": "org.exam
 # ---------------------------------------------------------------------------------------------
 review="$repo/plugins/scream-tools/skills/frc-code-review/scripts/run.sh"
 
+skill="$repo/plugins/scream-tools/skills/frc-code-review"
+check "review workflow: narrow scan permission is documented" "$repo/README.md" \
+  'Bash(/absolute/path/to/frc-code-review/scripts/run.sh *)'
+check "review workflow: scan failure is explicit" "$skill/SKILL.md" 'Scan did not run: <reason>'
+scan_command=$(awk '/^"\/absolute\/path\/to\/frc-code-review\/scripts\/run.sh"/ { print }' "$skill/SKILL.md")
+if [ -n "$scan_command" ] && [[ ! "$scan_command" =~ [\;\|\&\$\`\\] ]]; then
+  pass=$((pass + 1))
+else
+  fail=$((fail + 1)); echo "FAIL: review workflow needs a single literal scan command"
+fi
+
 # Prints "RULE file:line" for each finding in a findings JSON (not the related locations).
 finding_list() {
   tr -d '\r' < "$1" | awk '

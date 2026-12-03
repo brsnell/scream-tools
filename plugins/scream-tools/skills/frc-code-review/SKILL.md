@@ -68,13 +68,18 @@ states, commands that do only part of the job, behavior that differs from what w
 
 ## 3. Run the scan
 
-The launcher is `scripts/run.sh` in this skill's own folder, the folder that contains this
-`SKILL.md`. Run it by that folder's absolute path:
+Resolve the project path, skill path, ref, base and changed file list in separate calls first.
+Choose a fresh, writable output filename outside the robot project. Then invoke the launcher by its
+absolute path as **one plain command**. Replace the example values with literal arguments and omit
+options that do not apply.
 
 ```bash
-<this-skill-folder>/scripts/run.sh --project "<robot-project>" --out "<temp-folder>/findings.json" \
-    [--ref <branch or FETCH_HEAD>] [--base <base ref>] [--files <changed files...>]
+"/absolute/path/to/frc-code-review/scripts/run.sh" --project "/path/to/robot" --out "/tmp/frc-review-42.json" --ref FETCH_HEAD --base origin/main --files "src/main/java/frc/robot/Robot.java"
 ```
+
+Do not prepend `bash` or an environment assignment. Do not use shell chaining, pipes, redirects,
+variables or command substitution. Read the output file in a separate call. In Claude Code, allow
+`Bash(/absolute/path/to/frc-code-review/scripts/run.sh *)` with the actual installed launcher path.
 
 - `--files`: the changed files, as paths relative to the project. Findings are limited to those
   files (and to problems reached from them); the whole project is still read.
@@ -90,7 +95,12 @@ Exit codes: `0` done · `2` bad arguments, no Java sources or an unknown ref · 
 the user to install WPILib or set `JAVA_HOME`; do not install a JDK yourself) · `5` not a Java robot
 project (stop, as in step 0).
 
-Read `findings.json`. Do not re-derive the scan's results from the source yourself. It contains:
+Check the command's exit status and read the fresh JSON output. If the invocation was denied, failed
+or did not produce readable output, put **Scan did not run: <reason>** at the top of the report and
+label any source-only findings as a manual review. Never claim scan coverage from a manual review.
+For exit code 5, report the unsupported project and stop.
+
+On success, use the scan results from that run. The JSON contains:
 
 - `project`: season, GradleRIO version, command framework (v2/v3), namespace, vendordeps;
 - `teamRules`: settings the team set (step 6);
