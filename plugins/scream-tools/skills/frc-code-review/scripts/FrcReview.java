@@ -569,7 +569,7 @@ public class FrcReview extends RobotModel {
     String name = mr.getName().toString();
     for (Map.Entry<TypeInfo, MethodInfo> e : implementations(target, name))
       scanBody(e.getKey(), e.getValue().tree.getBody(), ctx, 1, new HashSet<>(),
-          ctx.entry() + " → " + e.getKey().simple + "." + name);
+          ctx.entry() + " \u2192 " + e.getKey().simple + "." + name);
   }
 
   /** The parsed project type an expression such as `this`, `intake` or `Autos` refers to. */
@@ -651,7 +651,7 @@ public class FrcReview extends RobotModel {
             String key = e.getKey().fqn + "#" + name + "#" + e.getValue().line;
             if (visited.add(key))
               scanBody(e.getKey(), e.getValue().tree.getBody(), ctx, depth + 1, visited,
-                  path + " → " + e.getKey().simple + "." + name);
+                  path + " \u2192 " + e.getKey().simple + "." + name);
           }
         }
         return super.visitMethodInvocation(mi, v);
@@ -1725,7 +1725,7 @@ public class FrcReview extends RobotModel {
             String key = e.getKey().fqn + "#" + name + "#" + e.getValue().line;
             if (!visited.add(key)) continue;
             MotorCall r = findMotorOutput(e.getKey(), e.getValue().tree, e.getValue().tree.getBody(),
-                depth + 1, visited, path + " → " + e.getKey().simple + "." + name);
+                depth + 1, visited, path + " \u2192 " + e.getKey().simple + "." + name);
             if (r != null) {
               found[0] = depth == 0 ? new MotorCall(r.type(), r.call(), r.path(), mi) : r;
               return null;
@@ -2415,7 +2415,7 @@ public class FrcReview extends RobotModel {
         String kind = match.substring(0, sp);
         if (!Set.of("import", "type", "call", "name").contains(kind)) continue;
         String req = cells[1].replace("`", "").trim();
-        out.add(new ApiRule(kind, match.substring(sp + 1).trim(), req.equals("—") || req.isEmpty() ? null : req,
+        out.add(new ApiRule(kind, match.substring(sp + 1).trim(), req.equals("\u2014") || req.isEmpty() ? null : req,
             yearOrNull(cells[2]), yearOrNull(cells[3]), cells[4].trim(), f.getFileName().toString()));
       }
     }
