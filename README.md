@@ -79,6 +79,13 @@ point in terms of what the robot would actually do. C++ and RobotPy robots are n
 /frc-code-review mentor 42            # pull request 42 (uses gh when it is installed)
 ```
 
+For a one-shot teacher review, add `--non-interactive`. The review states its assumptions and
+returns guiding questions and hints without waiting for replies or giving fix code.
+
+```bash
+claude -p "/frc-code-review teacher --non-interactive src/main/java/frc/robot/subsystems/Intake.java"
+```
+
 | Mode | For | What you get |
 | --- | --- | --- |
 | **Teacher** | A student, on their own code | It asks what the code should do, picks the two or three most important problems, asks a question that leads to each one, and lets the student make the fix. Ends with what they did well. |
@@ -108,6 +115,8 @@ AI runs the review. The AI then confirms each one in the code before reporting i
 | `MOTOR-NO-CURRENT-LIMIT` | A class whose motor controllers get no current limit, there or in the config and constants it applies. Generated swerve code and simulation classes are skipped |
 | `MECH-NO-LIMIT` | A position mechanism (arm, elevator, pivot, wrist, hood, climber, ... by name, or one that uses position control) with no soft limit, limit switch or setpoint clamp in it, its IO classes or the configs they use (low confidence) |
 | `UNITS-MIX` | A value named in degrees passed where radians are needed (`Math.sin`, `new Rotation2d(...)`, `Radians.of(...)`), or degrees and radians added, compared or assigned together (low confidence; judged from names) |
+| `PHOENIX-RPM` | A value named in RPM passed directly to a Phoenix 6 `VelocityVoltage` request. Check whether the value is numeric and needs converting to rotations per second (low confidence). |
+| `GEAR-RATIO-DIRECTION` | A TalonFX velocity multiplied by 60 and by a ratio documented as motor turns per mechanism turn. Verify the feedback configuration and which shaft the result describes (low confidence). |
 | `API-DEPRECATED` | APIs deprecated or removed for the project's season (old REVLib `CANSparkMax`, Phoenix 5, v1 commands, `PIDCommand`, ...), with the replacement. The list is plain Markdown in the skill's `references/` folder (`api-changes.md` explains it), so a new season is a Markdown edit |
 | `SWALLOWED-EXCEPTION` | Empty `catch` blocks |
 | `MERGE-MARKER` | Leftover `<<<<<<<` merge-conflict markers, including in PathPlanner files |
@@ -134,6 +143,9 @@ Run the scan on its own:
 path/to/scream-tools/plugins/scream-tools/skills/frc-code-review/scripts/run.sh --project . --out findings.json
 ```
 
+Use `--version` to print the release from the installed plugin manifest. When you copy the skill
+folder by itself, the scanner labels it `frc-code-review (standalone)`.
+
 Options: `--ref <branch>` reviews a branch without checking it out, `--files <paths...>` limits the
 findings to those files. Exit codes: `0` done · `2` bad arguments, no Java sources or unknown ref ·
 `4` no JDK 17+ · `5` not a Java robot project.
@@ -156,6 +168,15 @@ The slash command runs the same program, then reads the result and reports on it
 counts, any warnings, and things worth a look, such as the same button bound twice, a binding whose
 mechanisms it could not identify, or a mechanism no button or default command reaches. It does
 not edit robot code and does not commit unless you ask.
+
+A mentor review of a PR ends with an offer to post the report, with no automatic GitHub comments
+or reviews. Publishing requires a separate, explicitly authorized action.
+
+For Claude Code, add `Bash(/absolute/path/to/frc-code-review/scripts/run.sh *)` to
+`permissions.allow` in your settings, using the actual installed path to the launcher. The skill
+invokes it directly in one command, with Git operations and output reads in separate calls. If
+the scan fails or permission is denied, the report opens with the reason and labels any manual
+review as such.
 
 ### Install as a plugin (recommended)
 

@@ -72,6 +72,48 @@ check "v3 default command set inside the mechanism" "$j" '"mechanism": "org.exam
 # ---------------------------------------------------------------------------------------------
 review="$repo/plugins/scream-tools/skills/frc-code-review/scripts/run.sh"
 
+skill="$repo/plugins/scream-tools/skills/frc-code-review"
+check "review workflow: narrow scan permission is documented" "$repo/README.md" \
+  'Bash(/absolute/path/to/frc-code-review/scripts/run.sh *)'
+check "review workflow: scan failure is explicit" "$skill/SKILL.md" 'Scan did not run: <reason>'
+scan_command=$(awk '/^"\/absolute\/path\/to\/frc-code-review\/scripts\/run.sh"/ { print }' "$skill/SKILL.md")
+if [ -n "$scan_command" ] && [[ ! "$scan_command" =~ [\;\|\&\$\`\\] ]]; then
+  pass=$((pass + 1))
+else
+  fail=$((fail + 1)); echo "FAIL: review workflow needs a single literal scan command"
+fi
+
+check "review workflow: batch teacher invocation is documented" "$repo/README.md" \
+  'claude -p "/frc-code-review teacher --non-interactive'
+check "review workflow: teacher continues without waiting" "$skill/SKILL.md" \
+  'state the assumptions and continue in the same response'
+check "review workflow: batch teacher gives questions and hints without fixes" \
+  "$skill/references/teacher-mode.md" 'no fix code or completed replacement lines'
+
+check "review workflow: PR praise reads description and history" "$skill/SKILL.md" \
+  'gh pr view <n> --json title,body,baseRefName,baseRefOid,commits'
+check "review workflow: mentor checks hardware and API documentation for praise" \
+  "$skill/SKILL.md" 'Follower control requests and Javadoc on changed public methods'
+check "review workflow: praise covers authored PR description and commit scope" \
+  "$skill/SKILL.md" 'Check whether the commits separate coherent changes'
+
+check "review workflow: mentor has a two-block fix-code limit" "$skill/SKILL.md" \
+  'at most two fenced fix code blocks in the entire report'
+summary_line=$(awk '/^Summary$/ { print NR; exit }' "$skill/SKILL.md")
+behavior_line=$(awk '/^What this changes on the robot$/ { print NR; exit }' "$skill/SKILL.md")
+if [ -n "$summary_line" ] && [ -n "$behavior_line" ] && [ "$summary_line" -lt "$behavior_line" ]; then
+  pass=$((pass + 1))
+else
+  fail=$((fail + 1)); echo "FAIL: review workflow must put the mentor summary before the details"
+fi
+
+check "review workflow: closing line offers an optional PR review" "$skill/SKILL.md" \
+  'post it as a review on PR #<number> if you want.'
+check "review workflow: publishing requires separate authorization" "$repo/README.md" \
+  'Publishing requires a separate, explicitly authorized action.'
+check_not "review workflow: the skill has no GitHub publishing command" "$skill/SKILL.md" \
+  'gh pr (review|comment)'
+
 # Prints "RULE file:line" for each finding in a findings JSON (not the related locations).
 finding_list() {
   tr -d '\r' < "$1" | awk '
@@ -95,11 +137,21 @@ expect_code() { # description, expected exit code, command...
 bad="$fixtures/review-bad-robot"
 "$review" --project "$bad" --out "$work/bad.json" 2> "$work/bad.log" || {
   echo "FAIL: review scan exited non-zero"; cat "$work/bad.log"; exit 1; }
+manifest="$repo/plugins/scream-tools/.claude-plugin/plugin.json"
+version=$(sed -n 's/^  "version": "\([^"]*\)",$/\1/p' "$manifest")
+check "review: scan banner uses the plugin version" "$work/bad.log" "frc-code-review $version:"
+check "review: JSON uses the plugin version" "$work/bad.json" "\"tool\": \"frc-code-review $version\""
+"$review" --version > "$work/version.txt"
+check "review: --version uses the plugin version" "$work/version.txt" "frc-code-review $version"
 finding_list "$work/bad.json" > "$work/bad.txt"
 expect "review: every planted problem found, nothing else" "$fixtures/review-bad-robot.expected" "$work/bad.txt"
 "$review" --project "$bad" --out "$work/bad2.json" 2> /dev/null
 if cmp -s "$work/bad.json" "$work/bad2.json"; then pass=$((pass + 1)); else
   fail=$((fail + 1)); echo "FAIL: review output differs between two runs"; fi
+"$review" --project "$fixtures/review-velocity" --out "$work/velocity.json" 2> /dev/null
+finding_list "$work/velocity.json" | awk '/^(GEAR-RATIO-DIRECTION|PHOENIX-RPM) /' > "$work/velocity.txt"
+expect "review: RPM and ratio leads, with correct conversions left alone" \
+  "$fixtures/review-velocity.expected" "$work/velocity.txt"
 check "review: season read" "$work/bad.json" '"season": "2026"'
 check "review: related location for a call chain" "$work/bad.json" '"note": "called from Shooter.periodic"'
 check "review: an endless command that requires nothing is high confidence" "$work/bad.json" \
@@ -116,6 +168,13 @@ check "review: bare numbers are one small finding per class" "$work/bad.json" \
   '5 bare numbers are used as an ID, port, gain or setpoint in Intake'
 check "review: run(...) commands without a stop are grouped per class" "$work/bad.json" \
   '3 run(...) commands in RobotContainer'
+"$review" --project "$fixtures/review-command-cleanup" --out "$work/cleanup.json" 2> /dev/null
+finding_list "$work/cleanup.json" | awk '/^CMD-NO-STOP /' > "$work/cleanup.txt"
+printf 'CMD-NO-STOP src/main/java/frc/robot/Roller.java:15\n' > "$work/cleanup.expected"
+expect "review: inline cleanup is recognized, separately composed cleanup remains a lead" \
+  "$work/cleanup.expected" "$work/cleanup.txt"
+check "review: no-stop lead explains composition limits" "$work/cleanup.json" \
+  'Check finallyDo or end() on the composed command'
 check "review: removed APIs from one library are one must-fix finding" "$work/bad.json" \
   '5 APIs used here were removed, so this code will not build for season 2026'
 check "review: a removed API names its replacement" "$work/bad.json" \

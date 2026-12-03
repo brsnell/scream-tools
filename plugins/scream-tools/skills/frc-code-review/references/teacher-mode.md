@@ -25,6 +25,14 @@ nothing; one where the student finds and fixes their own bug teaches a lot.
    common theme ("most of these come back to keeping slow work out of the loop"), and suggest what
    to learn or read next (for example, the WPILib docs page on the topic).
 
+## One-shot teacher review
+
+With `teacher --non-interactive`, skip the opening interview and pauses for answers. State the
+inferred goal, assumed experience level and any unknown testing status. Run the scan, read the code,
+and give two or three findings in one response. Each includes a location, a guiding question,
+robot impact and a hint, with no fix code or completed replacement lines. Close with specific praise
+and a learning topic.
+
 ## Holding yourself to it
 
 - Never rewrite their code. If they ask you to "just write it", offer to walk through it together.
@@ -57,6 +65,8 @@ nothing; one where the student finds and fixes their own bug teaches a lot.
 | `CONST-MAGIC` | "If the mechanical team changes the gearbox, how many places would you have to find this number?" |
 | `MECH-NO-LIMIT` | "If a sensor reads wrong or someone types the wrong setpoint, what stops this arm before it hits the frame?" |
 | `UNITS-MIX` | "What unit is this number in? What unit does `Math.sin` expect?" |
+| `PHOENIX-RPM` | "What number should the controller receive for a request of 3000 rotations per minute?" |
+| `GEAR-RATIO-DIRECTION` | "If the motor turns 1.5 times for each flywheel turn, which shaft spins faster?" |
 | `API-DEPRECATED` | "Which season was this code written for? What does this season's library call this instead?" |
 | `SWALLOWED-EXCEPTION` | "If reading this file fails at an event, how would you find out?" |
 | `MERGE-MARKER` | "What do the `<<<<<<<` and `>>>>>>>` lines mean? Which version should stay?" |
