@@ -151,6 +151,13 @@ check "review: bare numbers are one small finding per class" "$work/bad.json" \
   '5 bare numbers are used as an ID, port, gain or setpoint in Intake'
 check "review: run(...) commands without a stop are grouped per class" "$work/bad.json" \
   '3 run(...) commands in RobotContainer'
+"$review" --project "$fixtures/review-command-cleanup" --out "$work/cleanup.json" 2> /dev/null
+finding_list "$work/cleanup.json" | awk '/^CMD-NO-STOP /' > "$work/cleanup.txt"
+printf 'CMD-NO-STOP src/main/java/frc/robot/Roller.java:15\n' > "$work/cleanup.expected"
+expect "review: inline cleanup is recognized, separately composed cleanup remains a lead" \
+  "$work/cleanup.expected" "$work/cleanup.txt"
+check "review: no-stop lead explains composition limits" "$work/cleanup.json" \
+  'Check finallyDo or end() on the composed command'
 check "review: removed APIs from one library are one must-fix finding" "$work/bad.json" \
   '5 APIs used here were removed, so this code will not build for season 2026'
 check "review: a removed API names its replacement" "$work/bad.json" \

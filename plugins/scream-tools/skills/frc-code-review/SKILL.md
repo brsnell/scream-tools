@@ -131,7 +131,10 @@ Each finding is a **lead**, not a verdict. Open the line and its context, then:
   fine", so the reader can see they were looked at.
 
 `confidence` tells you how much checking a finding needs: `high` findings are rarely wrong; read
-`medium` ones carefully.
+`medium` ones carefully. For `CMD-NO-STOP`, follow the command from its factory to its binding. Check
+cleanup in `finallyDo`, `end()` or a surrounding composition on normal finish and interruption.
+Drop the lead when the relevant path stops the motor. A later step in a sequence alone may not
+run on interruption.
 
 ## 5. Review what a scan cannot see
 

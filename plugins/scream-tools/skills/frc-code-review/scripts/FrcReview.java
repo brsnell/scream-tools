@@ -2263,6 +2263,9 @@ public class FrcReview extends RobotModel {
   /** Decorators that run code when the command ends: the motor can be stopped there. */
   static final Set<String> END_HANDLERS = Set.of("finallyDo", "handleInterrupt", "andThen");
 
+  static final String CHECK_COMPOSED_CLEANUP =
+      " Check finallyDo or end() on the composed command and verify cleanup on interruption.";
+
   void checkNoStop() {
     Set<TypeInfo> defaults = withDefaultCommand();
     Map<String, List<Object[]>> groups = new LinkedHashMap<>(); // per class and subsystem
@@ -2354,17 +2357,15 @@ public class FrcReview extends RobotModel {
       int line = (Integer) group.get(0)[1];
       String call = (String) group.get(0)[3];
       TypeInfo driven = (TypeInfo) group.get(0)[4];
-      String sub = driven == null ? "the motor" : driven.simple;
       Finding f = add("CMD-NO-STOP", "low", t.file, line, (String) group.get(0)[5],
           (group.size() == 1 ? "This run(...) command" : group.size() + " run(...) commands in " + t.simple)
-              + " set" + (group.size() == 1 ? "s" : "") + " a motor speed (" + call + ") but nothing"
-              + " stops it when the command ends: when the driver lets go of the button or another"
-              + " command interrupts, the motor keeps its last output. Use runEnd(..., () -> stop),"
-              + " add .finallyDo(() -> stop), or give " + sub + " a default command that stops it.",
+              + " set" + (group.size() == 1 ? "s" : "") + " a motor speed (" + call + "). The scan"
+              + " found no local stop. Without cleanup the motor can keep its last output."
+              + CHECK_COMPOSED_CLEANUP,
           lineText(t.cu, line));
       if (f != null)
         for (Object[] g : group.subList(1, group.size()))
-          f.related.add(related(t.file, (Integer) g[1], "also never stops: " + g[3]));
+          f.related.add(related(t.file, (Integer) g[1], "also check cleanup for: " + g[3]));
     }
   }
 
@@ -2387,10 +2388,9 @@ public class FrcReview extends RobotModel {
         for (Use u : drives(t, m.tree, m.tree.getBody()))
           if (defaults.contains(u.subsystem())) return;
     add("CMD-NO-STOP", "low", t.file, t.line, t.simple,
-        t.simple + " sets a motor speed (" + call + ") but has no end() that stops it: when the"
-            + " command ends or is interrupted, the motor keeps its last output. Add an end(boolean"
-            + " interrupted) that stops the motor, or give the subsystem a default command that"
-            + " stops it.",
+        t.simple + " sets a motor speed (" + call + "). The scan found no end() cleanup in"
+            + " this class or its parsed parents. Without cleanup the motor can keep its last output."
+            + CHECK_COMPOSED_CLEANUP,
         lineText(t.cu, t.line));
   }
 
