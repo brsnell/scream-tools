@@ -27,10 +27,18 @@ public class Intake extends SubsystemBase {
   }
 
   public Command collect() {
-    return run(() -> {
+    return run(() -> { // planted: CMD-NO-STOP, nothing stops the motor when it ends
       motor.set(0.5);
       System.out.printf("intaking %b%n", hasPiece()); // planted: LOOP-PRINT inside run(...)
     });
+  }
+
+  public Command eject() {
+    return runEnd(() -> motor.set(-0.5), () -> motor.set(0)); // fine: stops when it ends
+  }
+
+  public Command feed() {
+    return run(() -> motor.set(0.4)).finallyDo(() -> motor.stopMotor()); // fine: finallyDo stops it
   }
 
   public Command pulse() {

@@ -1,6 +1,6 @@
 {
   "name": "scream-tools",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "SCREAM Tools: AI coding skills for FRC robot code. frc-visualize-code maps a WPILib Java project from Robot.java into an interactive HTML page and SVG diagrams; frc-code-review reviews WPILib Java robot code like a team mentor, in teacher and mentor modes.",
   "license": "MIT",
   "keywords": [

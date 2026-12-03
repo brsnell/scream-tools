@@ -102,6 +102,9 @@ AI runs the review. The AI then confirms each one in the code before reporting i
 | `LOOP-ALLOC` | Hardware or stateful objects (`PIDController`, filters, profiles, `Timer`) created every loop. Phoenix 6 control requests and collections created every loop are a small thing, one finding per method |
 | `MOTOR-SET-IN-PERIODIC` | A subsystem's `periodic()` sets a motor output, directly or through its own methods and IO layer. State-machine subsystems can turn this off in their team rules |
 | `FLOAT-EQ` | A sensor reading or calculation compared with `==` or `!=` (comparisons with exactly zero are low confidence; deliberate change checks on tuning values are not reported) |
+| `CMD-NO-STOP` | A `run(...)` command or `Command` class that sets a motor speed and never stops it when it ends, for a subsystem with no default command (low confidence; position and state setpoints, `runEnd`, `finallyDo` and later steps of a sequence count as stopping it) |
+| `MECH-UNUSED` | A subsystem that is never created, or created but never used, and whose `periodic()` does nothing (small thing) |
+| `CONST-MAGIC` | Bare numbers used as IDs, ports, gains or setpoints outside a constants class, one finding per class (small thing; generated and simulation code is skipped) |
 | `MOTOR-NO-CURRENT-LIMIT` | A class whose motor controllers get no current limit, there or in the config and constants it applies. Generated swerve code and simulation classes are skipped |
 | `SWALLOWED-EXCEPTION` | Empty `catch` blocks |
 | `MERGE-MARKER` | Leftover `<<<<<<<` merge-conflict markers, including in PathPlanner files |

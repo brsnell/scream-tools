@@ -112,6 +112,10 @@ check "review: a motor set from periodic() points at where the motor is set" "$w
   'sets the motor: motor.setVoltage'
 check "review: findings in a vendored LimelightHelpers.java are left out" "$work/bad.json" \
   'Findings in LimelightHelpers.java were left out'
+check "review: bare numbers are one small finding per class" "$work/bad.json" \
+  '5 bare numbers are used as an ID, port, gain or setpoint in Intake'
+check "review: run(...) commands without a stop are grouped per class" "$work/bad.json" \
+  '3 run(...) commands in RobotContainer'
 check "review: alternative IO classes sharing a CAN ID are not reported" "$work/bad.json" \
   'shared only by alternative implementations'
 # A print inside an if (printed only on a change) is a medium-confidence lead, not a high one.

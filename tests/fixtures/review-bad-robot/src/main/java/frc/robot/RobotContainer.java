@@ -21,10 +21,10 @@ public class RobotContainer {
   public RobotContainer() {
     switch (Constants.ROBOT) {
       case COMPBOT:
-        climber = new ClimberCompBot();
+        climber = new ClimberCompBot(); // planted: MECH-UNUSED, climber is never used
         break;
       default:
-        climber = new ClimberPracticeBot();
+        climber = new ClimberPracticeBot(); // planted: MECH-UNUSED
         break;
     }
     configureBindings();

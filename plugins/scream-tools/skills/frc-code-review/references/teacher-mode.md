@@ -52,6 +52,9 @@ nothing; one where the student finds and fixes their own bug teaches a lot.
 | `LOOP-ALLOC` | "This line runs 50 times a second. What does the PID controller remember from the last loop when it's brand new every time?" |
 | `MOTOR-SET-IN-PERIODIC` | "Your command sets this motor, and `periodic()` sets it too. Which one wins, and when?" |
 | `FLOAT-EQ` | "How likely is it that the speed reads exactly 60.000000 at the moment this line runs?" |
+| `CMD-NO-STOP` | "When the driver lets go of the button, what tells this motor to stop?" |
+| `MECH-UNUSED` | "Which button or auto uses this subsystem? What would the robot lose if it were deleted?" |
+| `CONST-MAGIC` | "If the mechanical team changes the gearbox, how many places would you have to find this number?" |
 | `SWALLOWED-EXCEPTION` | "If reading this file fails at an event, how would you find out?" |
 | `MERGE-MARKER` | "What do the `<<<<<<<` and `>>>>>>>` lines mean? Which version should stay?" |
 | `VENDOR-MISMATCH` | "Which season is this library for, and which season is WPILib set to?" |

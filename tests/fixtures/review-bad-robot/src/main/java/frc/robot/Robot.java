@@ -8,6 +8,7 @@ import java.util.List;
 
 public class Robot extends TimedRobot {
   private final RobotContainer container = new RobotContainer();
+  private final frc.robot.subsystems.Vision vision = new frc.robot.subsystems.Vision(); // fine
   private final List<String> messages = List.of("a", "b");
 
   @Override
