@@ -46,6 +46,9 @@ nothing; one where the student finds and fixes their own bug teaches a lot.
 | `LOOP-PRINT` | "If this prints 50 times a second for a whole match, how many lines is that? Where would you look for them?" |
 | `CAN-DUP` | "These two motors have the same ID. When the code tells motor 10 to spin, which one listens?" |
 | `BIND-DUP` | "What happens when the driver presses A? Was it meant to do both of those at once?" |
+| `CMD-NO-REQUIREMENT` | "If another command for this subsystem starts while this one is running, which one controls the motor?" |
+| `CMD-NEVER-ENDS` | "After the driver presses this button, what makes the command stop? What can the mechanism do after that?" |
+| `MOTOR-NO-CURRENT-LIMIT` | "What happens to the current in this motor if the mechanism jams against a hard stop?" |
 | `SWALLOWED-EXCEPTION` | "If reading this file fails at an event, how would you find out?" |
 | `MERGE-MARKER` | "What do the `<<<<<<<` and `>>>>>>>` lines mean? Which version should stay?" |
 | `VENDOR-MISMATCH` | "Which season is this library for, and which season is WPILib set to?" |

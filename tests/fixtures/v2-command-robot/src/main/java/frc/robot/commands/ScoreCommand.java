@@ -13,4 +13,9 @@ public class ScoreCommand extends Command {
     this.intake = intake;
     addRequirements(arm, intake);
   }
+
+  @Override
+  public boolean isFinished() {
+    return true;
+  }
 }

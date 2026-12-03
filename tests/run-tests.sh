@@ -78,7 +78,7 @@ finding_list() {
     /"rule": "/ { r = $0; sub(/.*"rule": "/, "", r); sub(/".*/, "", r); want = 1; next }
     want && /"file": "/ { f = $0; sub(/.*"file": "/, "", f); sub(/".*/, "", f); next }
     want && /"line": / { l = $0; sub(/.*"line": /, "", l); sub(/[^0-9].*/, "", l); print r " " f ":" l; want = 0 }
-  ' | sort
+  ' | LC_ALL=C sort
 }
 expect() { # description, expected file, actual file (line endings ignored: Windows checks out CRLF)
   tr -d '\r' < "$2" > "$work/want.txt"; tr -d '\r' < "$3" > "$work/got.txt"
@@ -102,14 +102,18 @@ if cmp -s "$work/bad.json" "$work/bad2.json"; then pass=$((pass + 1)); else
   fail=$((fail + 1)); echo "FAIL: review output differs between two runs"; fi
 check "review: season read" "$work/bad.json" '"season": "2026"'
 check "review: related location for a call chain" "$work/bad.json" '"note": "called from Shooter.periodic"'
+check "review: an endless command that requires nothing is high confidence" "$work/bad.json" \
+  'It requires no subsystem, so no other command can interrupt it'
+check "review: inline commands missing a requirement are grouped per method" "$work/bad.json" \
+  '2 inline commands here drive Shooter'
 check "review: alternative IO classes sharing a CAN ID are not reported" "$work/bad.json" \
   'shared only by alternative implementations'
 # A print inside an if (printed only on a change) is a medium-confidence lead, not a high one.
 if python3 - "$work/bad.json" <<'PY' 2>/dev/null || jq -e '[.findings[] | select(.rule == "LOOP-PRINT")
-    | {(.line|tostring): .confidence}] | add | .["43"] == "medium" and .["40"] == "high"' "$work/bad.json" > /dev/null 2>&1
+    | {(.line|tostring): .confidence}] | add | .["55"] == "medium" and .["52"] == "high"' "$work/bad.json" > /dev/null 2>&1
 import json, sys
 c = {f["line"]: f["confidence"] for f in json.load(open(sys.argv[1]))["findings"] if f["rule"] == "LOOP-PRINT"}
-sys.exit(0 if c.get(43) == "medium" and c.get(40) == "high" else 1)
+sys.exit(0 if c.get(55) == "medium" and c.get(52) == "high" else 1)
 PY
 then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: review: guarded print should be medium confidence"; fi
 

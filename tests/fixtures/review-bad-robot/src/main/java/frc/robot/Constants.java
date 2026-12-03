@@ -1,5 +1,7 @@
 package frc.robot;
 
+import com.ctre.phoenix6.configs.TalonFXConfiguration;
+
 public final class Constants {
   public static final class CanIds {
     public static final int SHOOTER_LEADER = 10;
@@ -12,6 +14,14 @@ public final class Constants {
   }
 
   public static final String CANIVORE = "canivore";
+
+  public static final class Motors {
+    public static final TalonFXConfiguration CLIMBER = new TalonFXConfiguration();
+
+    static {
+      CLIMBER.CurrentLimits.StatorCurrentLimit = 60;
+    }
+  }
 
   public enum RobotType { COMPBOT, PRACTICEBOT }
 

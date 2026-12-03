@@ -1,7 +1,10 @@
 package frc.robot.subsystems;
 
 import com.revrobotics.spark.SparkLowLevel.MotorType;
+import com.revrobotics.spark.SparkBase.PersistMode;
+import com.revrobotics.spark.SparkBase.ResetMode;
 import com.revrobotics.spark.SparkMax;
+import com.revrobotics.spark.config.SparkMaxConfig;
 import edu.wpi.first.wpilibj.DigitalInput;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
@@ -12,6 +15,16 @@ import frc.robot.Constants.CanIds;
 public class Intake extends SubsystemBase {
   private final SparkMax motor = new SparkMax(CanIds.INTAKE, MotorType.kBrushless);
   private final DigitalInput beamBreak = new DigitalInput(0);
+
+  public Intake() {
+    SparkMaxConfig config = new SparkMaxConfig();
+    config.smartCurrentLimit(30); // fine: current limit set
+    motor.configure(config, ResetMode.kResetSafeParameters, PersistMode.kPersistParameters);
+  }
+
+  public void setSpeed(double speed) {
+    motor.set(speed);
+  }
 
   public Command collect() {
     return run(() -> {
