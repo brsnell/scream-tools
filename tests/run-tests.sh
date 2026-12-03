@@ -97,6 +97,16 @@ check "review workflow: mentor checks hardware and API documentation for praise"
 check "review workflow: praise covers authored PR description and commit scope" \
   "$skill/SKILL.md" 'Check whether the commits separate coherent changes'
 
+check "review workflow: mentor has a two-block fix-code limit" "$skill/SKILL.md" \
+  'at most two fenced fix code blocks in the entire report'
+summary_line=$(awk '/^Summary$/ { print NR; exit }' "$skill/SKILL.md")
+behavior_line=$(awk '/^What this changes on the robot$/ { print NR; exit }' "$skill/SKILL.md")
+if [ -n "$summary_line" ] && [ -n "$behavior_line" ] && [ "$summary_line" -lt "$behavior_line" ]; then
+  pass=$((pass + 1))
+else
+  fail=$((fail + 1)); echo "FAIL: review workflow must put the mentor summary before the details"
+fi
+
 # Prints "RULE file:line" for each finding in a findings JSON (not the related locations).
 finding_list() {
   tr -d '\r' < "$1" | awk '

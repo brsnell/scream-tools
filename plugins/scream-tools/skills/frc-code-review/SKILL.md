@@ -202,6 +202,9 @@ files set the same setting). See `references/team-rules.md` for the format.
 ```
 FRC code review: <target> (<season>, <command framework>)
 
+Summary
+<One or two sentences on the goal, highest-impact risks and what to address first.>
+
 What this changes on the robot
 - <only when reviewing changes: from behaviorDiff, in plain words: "A now runs intake.collect()
   instead of intake.pulse()", "Elevator kP 8 → 40", "new TalonFX on CAN ID 14 (Shooter.feeder)".
@@ -227,7 +230,11 @@ Checked and fine
   Should fix: likely bugs and robot-loop health. Small things: clarity and style.
 - One finding per problem, worst first. Group repeats ("all four motors in `Intake.java` lack current
   limits") instead of repeating a comment.
-- Say what to do, not only what is wrong. Short code snippets are fine in mentor mode.
+- Keep each must-fix item to one or two sentences. Include the location, the effect on the robot
+  and the smallest practical next step. Avoid repeating the same fix across related findings.
+- Use at most two fenced fix code blocks in the entire report, only when the code makes a fix
+  substantially clearer. Use short prose for the other fixes. Keep behavior changes and lower
+  priority findings to short bullets.
 - Leave out empty sections. Never invent findings to fill one.
 - Pass on the scan's `warnings` at the end, in one or two lines.
 - If the user asks, write the same report to `CODE-REVIEW.md`, or post it as a pull-request review
