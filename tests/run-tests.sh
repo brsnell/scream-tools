@@ -78,7 +78,7 @@ finding_list() {
     /"rule": "/ { r = $0; sub(/.*"rule": "/, "", r); sub(/".*/, "", r); want = 1; next }
     want && /"file": "/ { f = $0; sub(/.*"file": "/, "", f); sub(/".*/, "", f); next }
     want && /"line": / { l = $0; sub(/.*"line": /, "", l); sub(/[^0-9].*/, "", l); print r " " f ":" l; want = 0 }
-  ' | sort
+  ' | LC_ALL=C sort
 }
 expect() { # description, expected file, actual file (line endings ignored: Windows checks out CRLF)
   tr -d '\r' < "$2" > "$work/want.txt"; tr -d '\r' < "$3" > "$work/got.txt"
