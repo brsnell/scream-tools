@@ -1,6 +1,6 @@
 ---
 name: frc-code-review
-description: Reviews FRC robot code written in Java (WPILib) like a team mentor, in two modes. Teacher mode reviews a student's own code with them, a few points at a time, with guiding questions, and the student makes every fix. Mentor mode gives a full ranked review of a branch, pull request, folder or the current changes. Starts from a deterministic scan for blocking calls and configuration in the robot loop, prints every loop, duplicate CAN IDs, duplicate button bindings, commands missing subsystem requirements, button commands that never end, motors without current limits, objects created every loop, motors set from periodic(), decimal numbers compared with ==, motors never stopped, unused subsystems, bare numbers, empty catch blocks, merge-conflict markers and vendordeps from the wrong season, then checks the code against what the mechanism should do. Java robot projects only, not C++ or RobotPy. Reads source only; never builds, deploys or edits code unless asked.
+description: Reviews FRC robot code written in Java (WPILib) like a team mentor, in two modes. Teacher mode reviews a student's own code with them, a few points at a time, with guiding questions, and the student makes every fix. Mentor mode gives a full ranked review of a branch, pull request, folder or the current changes. Starts from a deterministic scan for blocking calls and configuration in the robot loop, prints every loop, duplicate CAN IDs and button bindings, commands missing subsystem requirements, button commands that never end, motors without current limits, objects created every loop, motors set from periodic(), decimal numbers compared with ==, motors never stopped, unused subsystems, bare numbers, mechanisms without limits, mixed degrees and radians, outdated library APIs, empty catch blocks, merge markers and vendordeps from the wrong season, then checks the code against what the mechanism should do. Java only, not C++ or RobotPy. Reads source only; never builds, deploys or edits code unless asked.
 argument-hint: "[teacher|mentor] [branch, PR number, file or folder]"
 allowed-tools: Bash(${CLAUDE_SKILL_DIR}/scripts/run.sh *), Bash(git diff *), Bash(git log *), Bash(git merge-base *), Bash(git rev-parse *), Bash(git symbolic-ref *), Bash(gh pr view *), Bash(gh pr diff *), Read, Grep, Glob
 ---
@@ -80,7 +80,8 @@ The launcher is `scripts/run.sh` in this skill's own folder, the folder that con
   files (and to problems reached from them); the whole project is still read.
 - `--ref`: review a branch or fetched pull request without touching the checkout.
 - Without `bash` (Windows without Git Bash): `java <this-skill-folder>/scripts/FrcReview.java ...`
-  with a JDK 17 or newer.
+  with a JDK 17 or newer, adding `--references <this-skill-folder>/references` so the season API
+  list is found.
 - Write the output to a temporary folder, not into the robot project.
 
 Exit codes: `0` done · `2` bad arguments, no Java sources or an unknown ref · `4` no JDK 17+ (tell

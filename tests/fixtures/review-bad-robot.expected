@@ -1,3 +1,7 @@
+API-DEPRECATED src/main/java/frc/robot/subsystems/ArmIOReal.java:12
+API-DEPRECATED src/main/java/frc/robot/subsystems/OldHopper.java:12
+API-DEPRECATED src/main/java/frc/robot/subsystems/OldHopper.java:20
+API-DEPRECATED src/main/java/frc/robot/subsystems/OldHopper.java:3
 BIND-DUP src/main/java/frc/robot/RobotContainer.java:34
 CAN-DUP src/main/java/frc/robot/subsystems/Shooter.java:13
 CMD-NEVER-ENDS src/main/java/frc/robot/RobotContainer.java:35
@@ -26,10 +30,14 @@ LOOP-CONFIG src/main/java/frc/robot/subsystems/Shooter.java:46
 LOOP-PRINT src/main/java/frc/robot/subsystems/Intake.java:32
 LOOP-PRINT src/main/java/frc/robot/subsystems/Shooter.java:52
 LOOP-PRINT src/main/java/frc/robot/subsystems/Shooter.java:55
+MECH-NO-LIMIT src/main/java/frc/robot/subsystems/ClimberPracticeBot.java:9
 MECH-UNUSED src/main/java/frc/robot/RobotContainer.java:24
 MECH-UNUSED src/main/java/frc/robot/RobotContainer.java:27
 MERGE-MARKER src/main/deploy/pathplanner/autos/Score.auto:3
 MOTOR-NO-CURRENT-LIMIT src/main/java/frc/robot/subsystems/Shooter.java:13
 MOTOR-SET-IN-PERIODIC src/main/java/frc/robot/subsystems/Arm.java:24
 SWALLOWED-EXCEPTION src/main/java/frc/robot/subsystems/Intake.java:65
+UNITS-MIX src/main/java/frc/robot/util/AimMath.java:10
+UNITS-MIX src/main/java/frc/robot/util/AimMath.java:14
+UNITS-MIX src/main/java/frc/robot/util/AimMath.java:18
 VENDOR-MISMATCH vendordeps/REVLib.json:1
