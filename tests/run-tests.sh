@@ -141,6 +141,10 @@ check "mentor guidance keeps API uncertainty inside a finding" "$work/SKILL.md.t
   'never add a separate item just to say you are unsure'
 check_not "mentor fixture has no speculative follow-ups" "$work/mentor-pr-report.md.txt" \
   "(i'm|i am) not (certain|sure)|look into whether"
+check "mentor guidance forbids lead counts in the report" "$work/SKILL.md.txt" \
+  'do not count leads or say they were all checked, kept or confirmed'
+check_not "mentor fixture has no lead accounting" "$work/mentor-pr-report.md.txt" \
+  '[0-9]+ leads|all (of the )?leads|all [0-9]+ (stand|were kept|are confirmed)'
 check "mentor guidance limits the report to the template sections" "$work/SKILL.md.txt" \
   'do not add headings beyond the six above'
 check "mentor guidance names the interruption effect" "$work/SKILL.md.txt" \
