@@ -168,7 +168,8 @@ Work through these in order, most serious first. Skip what does not apply.
 
 **Season.** Judge APIs by the project's season (`project.season` in the findings, from GradleRIO):
 2026 and earlier use `edu.wpi.first.*`, 2027 uses `org.wpilib.*` and may use Commands v3. If you are
-not sure an API exists or changed in that season, say so instead of guessing.
+not sure an API exists or changed in that season, say so instead of guessing, but only inside a
+finding that depends on it. Never add a separate item just to say you are unsure.
 
 When a finding depends on a physical detail, cite the code that raises the question and identify
 the specific check (for example, which controller ID to inspect after finding duplicate IDs).
@@ -227,8 +228,13 @@ Ground every follow-up in the reviewed code. When drafting the six sections abov
 - Do not say "check that the deployed code matches this branch" unless the reviewed code itself
   shows a reason to suspect a branch mismatch. Cite that evidence. Never turn a PR description
   that merely reports a deploy or test into a deployment or "confirm on the robot" follow-up.
+- Do not add an item the reviewed code does not raise, or one built on uncertainty, such as "I'm
+  not certain whether Phoenix 6 resumes the last request after a re-enable, so look into it". Leave
+  it out. If a confirmed finding depends on API behavior you could not verify, say so in that finding.
 - Do not add headings beyond the six above. Omit empty sections. Use one or two lines in Summary
-  for scan warnings or a dropped lead worth explaining. Skip lead accounting when all leads were kept.
+  for scan warnings or a dropped lead worth explaining. Do not count leads or say they were all
+  checked, kept or confirmed (for example, "The scan found 15 leads and all 15 stand"). Explain a
+  severity change in the finding it affects, not in Summary.
 - Do not leave missing cleanup implicit in a proposed fix. If a command lacks `end()` or equivalent
   cleanup, say so and name what keeps running if the command is interrupted, even in a combined
   finding. For example, interrupting the command leaves the intake roller running.
