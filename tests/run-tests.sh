@@ -135,6 +135,12 @@ check_not "mentor fixture avoids speculative deployment checks" "$work/mentor-pr
   'check (that )?the deployed code (matches|was) this branch'
 check "mentor guidance requires code evidence for a deployment check" "$work/SKILL.md.txt" \
   'do not say "check that the deployed code matches this branch" unless the reviewed code itself shows a reason'
+check "mentor guidance drops items built on uncertainty" "$work/SKILL.md.txt" \
+  'do not add an item the reviewed code does not raise, or one built on uncertainty'
+check "mentor guidance keeps API uncertainty inside a finding" "$work/SKILL.md.txt" \
+  'never add a separate item just to say you are unsure'
+check_not "mentor fixture has no speculative follow-ups" "$work/mentor-pr-report.md.txt" \
+  "(i'm|i am) not (certain|sure)|look into whether"
 check "mentor guidance limits the report to the template sections" "$work/SKILL.md.txt" \
   'do not add headings beyond the six above'
 check "mentor guidance names the interruption effect" "$work/SKILL.md.txt" \
