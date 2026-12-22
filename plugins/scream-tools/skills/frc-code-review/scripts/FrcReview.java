@@ -276,6 +276,10 @@ public class FrcReview extends RobotModel {
 
     Map<String, Object> settings = teamSettings();
 
+    if (types.values().stream().anyMatch(t -> t.project && usesCommandsV3(t)))
+      warnings.add("This project uses Commands v3. CMD-NO-REQUIREMENT, CMD-NEVER-ENDS, CMD-NO-STOP and"
+          + " MOTOR-SET-IN-PERIODIC do not check Commands v3 code: review its command endings,"
+          + " cancellation and requirements by hand.");
     checkLoops();
     checkCanIds();
     checkBindings();
@@ -415,12 +419,18 @@ public class FrcReview extends RobotModel {
         v.put("file", "vendordeps/" + p.getFileName());
         v.put("name", jsonString(text, "name"));
         v.put("version", jsonString(text, "version"));
-        v.put("frcYear", jsonString(text, "frcYear"));
+        // 2027 vendordeps name the season wpilibYear, for example "2027_alpha7".
+        String key = jsonString(text, "frcYear").isEmpty() ? "wpilibYear" : "frcYear";
+        v.put(key, jsonString(text, key));
         out.add(v);
       }
     } catch (IOException ignored) {
     }
     return out;
+  }
+
+  static String vendorYear(Map<String, String> vendordep) {
+    return Objects.requireNonNullElse(vendordep.get("frcYear"), vendordep.get("wpilibYear"));
   }
 
   /** The first top-level-looking "key": "value" (or number) in a small JSON file. */
@@ -556,13 +566,25 @@ public class FrcReview extends RobotModel {
   /** Methods the scheduler or the robot base class calls every loop (20 ms). */
   static final Set<String> EVERY_LOOP_METHODS = Set.of("periodic", "robotPeriodic",
       "autonomousPeriodic", "teleopPeriodic", "testPeriodic", "disabledPeriodic",
-      "simulationPeriodic", "simulationPeriodicInternal");
+      "simulationPeriodic", "simulationPeriodicInternal",
+      "utilityPeriodic", "enabledPeriodic", "nonePeriodic"); // 2027 names
   /** Command methods called every loop while the command runs. */
   static final Set<String> COMMAND_LOOP_METHODS = Set.of("execute", "isFinished");
   /** Methods that run once on the main thread (still must not block). */
   static final Set<String> MAIN_THREAD_ONCE_METHODS = Set.of("initialize", "end", "robotInit",
       "autonomousInit", "teleopInit", "testInit", "disabledInit", "disabledExit", "autonomousExit",
-      "teleopExit", "testExit", "simulationInit", "driverStationConnected");
+      "teleopExit", "testExit", "simulationInit", "driverStationConnected",
+      // 2027 names
+      "disabledStart", "autonomousStart", "teleopStart", "utilityStart", "simulationStart",
+      "disabledEnd", "autonomousEnd", "teleopEnd", "utilityEnd");
+  /** Methods of a 2027 OpMode that run once on the main thread. */
+  static final Set<String> OP_MODE_ONCE_METHODS = Set.of("start", "end");
+
+  /** Commands v3 calls whose argument is a coroutine body: it runs once, pausing where it yields. */
+  static final Set<String> COROUTINE_CALLS = Set.of("run", "executing", "noRequirements", "sideload");
+  /** Coroutine calls that hand control back to the scheduler, so a loop around them does not block. */
+  static final Set<String> PAUSING_CALLS = Set.of("yield", "park", "wait", "waitUntil", "await",
+      "awaitAll", "awaitAny");
 
   /**
    * Command factories and constructors whose lambda or method-reference arguments run every loop,
@@ -571,10 +593,10 @@ public class FrcReview extends RobotModel {
   static final Map<String, Set<Integer>> EVERY_LOOP_ARGS = Map.of(
       "run", Set.of(0), "runEnd", Set.of(0), "RunCommand", Set.of(0),
       "FunctionalCommand", Set.of(1, 3), "Trigger", Set.of(0, 1), "until", Set.of(0),
-      "onlyWhile", Set.of(0), "waitUntil", Set.of(0));
+      "onlyWhile", Set.of(0), "waitUntil", Set.of(0), "runRepeatedly", Set.of(0));
   static final Set<String> ONCE_ARG_CALLS = Set.of("runOnce", "InstantCommand", "startEnd",
       "StartEndCommand", "runEnd", "FunctionalCommand", "finallyDo", "handleInterrupt",
-      "beforeStarting", "andThen", "onlyIf", "unless");
+      "beforeStarting", "andThen", "onlyIf", "unless", "whenCanceled", "whenExited");
 
   /** Calls whose lambdas run on another thread: not the robot loop. */
   static final Set<String> OTHER_THREAD = Set.of("Thread", "Notifier", "submit", "execute",
@@ -585,7 +607,22 @@ public class FrcReview extends RobotModel {
       "getVelocity", "getAngle", "getDistance", "getValue", "getValueAsDouble", "getAsBoolean",
       "getAsDouble", "isPressed", "isDone", "isScheduled", "getMatchTime");
 
-  record Context(boolean everyLoop, String entry, String entryFile, int entryLine) {}
+  /** coroutine: inside a Commands v3 command body, where only loops that yield run every loop. */
+  record Context(boolean everyLoop, boolean coroutine, String entry, String entryFile, int entryLine) {
+    Context(boolean everyLoop, String entry, String entryFile, int entryLine) {
+      this(everyLoop, false, entry, entryFile, entryLine);
+    }
+  }
+
+  static boolean isOpMode(Set<String> supertypes) {
+    return supertypes.stream().map(RobotModel::simpleOf)
+        .anyMatch(s -> s.equals("OpMode") || s.equals("PeriodicOpMode"));
+  }
+
+  /** A Commands v3 Mechanism: unlike a v2 subsystem, the scheduler never calls its periodic(). */
+  boolean isMechanismV3(TypeInfo t) {
+    return usesCommandsV3(t) && allSupertypes(t).stream().anyMatch(s -> simpleOf(s).equals("Mechanism"));
+  }
 
   void checkLoops() {
     List<TypeInfo> sorted = types.values().stream().filter(t -> t.project)
@@ -596,12 +633,17 @@ public class FrcReview extends RobotModel {
         if (m.tree.getBody() == null) continue;
         String where = t.simple + "." + m.name;
         Context ctx = null;
-        if (EVERY_LOOP_METHODS.contains(m.name) && m.paramTypeNames.isEmpty())
+        if (m.name.equals("periodic") && isMechanismV3(t))
+          ctx = null; // runs only if robot code calls it, and is followed from there
+        else if (command && m.name.equals("run") && usesCommandsV3(t) && m.paramTypeNames.size() == 1)
+          ctx = new Context(false, true, where, t.file, m.line);
+        else if (EVERY_LOOP_METHODS.contains(m.name) && m.paramTypeNames.isEmpty())
           ctx = new Context(true, where, t.file, m.line);
         else if (command && COMMAND_LOOP_METHODS.contains(m.name))
           ctx = new Context(true, where, t.file, m.line);
         else if ((command && MAIN_THREAD_ONCE_METHODS.contains(m.name))
-            || (isRobotClass(t) && MAIN_THREAD_ONCE_METHODS.contains(m.name)))
+            || (isRobotClass(t) && MAIN_THREAD_ONCE_METHODS.contains(m.name))
+            || (OP_MODE_ONCE_METHODS.contains(m.name) && isOpMode(allSupertypes(t))))
           ctx = new Context(false, where, t.file, m.line);
         if (ctx != null) scanBody(t, m.tree.getBody(), ctx, 0, new HashSet<>(), where);
       }
@@ -625,6 +667,16 @@ public class FrcReview extends RobotModel {
   void factoryArgs(TypeInfo t, String name, List<? extends ExpressionTree> args, Tree site) {
     Set<Integer> loop = EVERY_LOOP_ARGS.get(name);
     boolean once = ONCE_ARG_CALLS.contains(name);
+    if (COROUTINE_CALLS.contains(name) && args.size() == 1 && usesCommandsV3(t)
+        && (args.get(0) instanceof MemberReferenceTree
+            || args.get(0) instanceof LambdaExpressionTree l && l.getParameters().size() == 1)) {
+      String where = name + "(...) in " + t.simple;
+      Context ctx = new Context(false, true, where, t.file, line(t.cu, args.get(0)));
+      if (args.get(0) instanceof LambdaExpressionTree lt)
+        scanBody(t, lt.getBody(), ctx, 0, new HashSet<>(), where);
+      else followReference(t, (MemberReferenceTree) args.get(0), ctx);
+      return;
+    }
     if (loop == null && !once) return;
     for (int i = 0; i < args.size(); i++) {
       ExpressionTree a = args.get(i);
@@ -750,14 +802,48 @@ public class FrcReview extends RobotModel {
         return null; // handled by factoryArgs when it is a command; otherwise not run here
       }
       @Override public Void visitWhileLoop(WhileLoopTree node, Void v) {
+        if (coroutineLoop(node, node.getStatement())) return null;
         waitingLoop(t, node, node.getCondition(), node.getStatement(), ctx, path);
         return super.visitWhileLoop(node, v);
       }
       @Override public Void visitDoWhileLoop(DoWhileLoopTree node, Void v) {
+        if (coroutineLoop(node, node.getStatement())) return null;
         waitingLoop(t, node, node.getCondition(), node.getStatement(), ctx, path);
         return super.visitDoWhileLoop(node, v);
       }
+      @Override public Void visitForLoop(ForLoopTree node, Void v) {
+        return coroutineLoop(node, node.getStatement()) ? null : super.visitForLoop(node, v);
+      }
+      /** Scans a Commands v3 loop that pauses. One that yields runs once per robot loop. */
+      boolean coroutineLoop(Tree loop, StatementTree statement) {
+        if (!ctx.coroutine() || !callsAny(statement, PAUSING_CALLS)) return false;
+        boolean everyLoop = callsAny(statement, Set.of("yield"));
+        int guards = guardDepth;
+        guardDepth = 0; // an if around the whole loop does not make its body run less often
+        try {
+          scanBody(t, statement, new Context(everyLoop, true, ctx.entry(),
+              ctx.entryFile(), ctx.entryLine()), depth, new HashSet<>(), path);
+        } finally {
+          guardDepth = guards;
+        }
+        return true;
+      }
     }, null);
+  }
+
+  /** True when the code calls one of these methods on some object, outside nested lambdas. */
+  static boolean callsAny(Tree code, Set<String> names) {
+    boolean[] found = {false};
+    code.accept(new TreeScanner<Void, Void>() {
+      @Override public Void visitMethodInvocation(MethodInvocationTree mi, Void v) {
+        if (mi.getMethodSelect() instanceof MemberSelectTree && names.contains(methodName(mi)))
+          found[0] = true;
+        return super.visitMethodInvocation(mi, v);
+      }
+      @Override public Void visitLambdaExpression(LambdaExpressionTree node, Void v) { return null; }
+      @Override public Void visitClass(ClassTree node, Void v) { return null; }
+    }, null);
+    return found[0];
   }
 
   /** Calls that build commands rather than run code now: their bodies are checked separately. */
@@ -799,7 +885,7 @@ public class FrcReview extends RobotModel {
     // LOOP-PRINT: printing every loop.
     if (sel.matches("System\\.(out|err)\\.(println|print|printf|format)")) {
       Finding f = add("LOOP-PRINT", loopConfidence(), t.file, line, symbol,
-          sel + " runs 50 times a second here. Console output is slow on the roboRIO and floods the"
+          sel + " runs 50 times a second here. Console output is slow on the robot and floods the"
               + " Driver Station log. Log the value instead (DataLog, AdvantageKit, or a dashboard"
               + " entry). " + where(ctx, path) + guardNote(),
           lineText(t.cu, line));
@@ -853,8 +939,10 @@ public class FrcReview extends RobotModel {
     int line = line(t.cu, loop);
     Finding f = add("LOOP-BLOCK", "medium", t.file, line, enclosing(t, loop),
         "This loop waits for a sensor, timer or mechanism. Nothing else in the robot program runs"
-            + " until it finishes, and the value it waits on may never change while it blocks. Let a"
-            + " command wait instead (isFinished(), until(...), waitUntil(...)). " + where(ctx, path),
+            + " until it finishes, and the value it waits on may never change while it blocks. "
+            + (ctx.coroutine() ? "Call coroutine.yield() in the loop, or use coroutine.waitUntil(...). "
+                : "Let a command wait instead (isFinished(), until(...), waitUntil(...)). ")
+            + where(ctx, path),
         lineText(t.cu, line));
     if (f != null) f.related.add(related(ctx.entryFile(), ctx.entryLine(), "called from " + ctx.entry()));
   }
@@ -1023,9 +1111,11 @@ public class FrcReview extends RobotModel {
             String type = simpleOf(nc.getIdentifier().toString().replaceAll("<.*>", ""));
             String kind = CAN_KIND.get(type);
             if (kind != null && !nc.getArguments().isEmpty()) {
-              String id = constantValue(t, nc.getArguments().get(0), 0).trim();
+              // REVLib 2027 takes the bus first: new SparkMax(CANPort.CAN_S0, id, type).
+              boolean busFirst = kind.equals("REV motor controller") && nc.getArguments().size() >= 3;
+              String id = constantValue(t, nc.getArguments().get(busFirst ? 1 : 0), 0).trim();
               if (id.matches("\\d+")) {
-                String bus = "";
+                String bus = busFirst ? busName(t, nc.getArguments().get(0)) : "";
                 if (CTRE_KINDS.contains(kind) && nc.getArguments().size() >= 2)
                   bus = busName(t, nc.getArguments().get(1));
                 int line = line(t.cu, nc);
@@ -1694,7 +1784,11 @@ public class FrcReview extends RobotModel {
       "VictorSP", "Jaguar", "AddressableLED", "XboxController", "CommandXboxController", "Joystick",
       "CommandJoystick", "PS4Controller", "CommandPS4Controller", "PS5Controller",
       "CommandPS5Controller", "GenericHID", "CommandGenericHID", "ADXRS450_Gyro", "AHRS",
-      "ColorSensorV3", "Rev2mDistanceSensor"));
+      "ColorSensorV3", "Rev2mDistanceSensor",
+      // 2027 names
+      "QuadratureEncoder", "EdgeCounter", "OnboardIMU", "Gamepad", "CommandGamepad",
+      "DualShock4Controller", "CommandDualShock4Controller", "DualSenseController",
+      "CommandDualSenseController"));
   /** Objects that keep state between loops: a new one each loop starts from zero every time. */
   static final Set<String> STATEFUL = Set.of("PIDController", "ProfiledPIDController",
       "SimpleMotorFeedforward", "ArmFeedforward", "ElevatorFeedforward", "TrapezoidProfile",
@@ -1769,7 +1863,7 @@ public class FrcReview extends RobotModel {
       "PWMVictorSPX", "Spark", "Talon", "VictorSP", "MotorController", "MotorControllerGroup",
       "PWMMotorController"));
   static final Set<String> MOTOR_OUTPUT_CALLS = Set.of("set", "setVoltage", "setControl", "stopMotor",
-      "setReference", "setSpeed");
+      "setReference", "setSpeed", "setThrottle");
 
   /** The library type name of a field or local such as `motor`, or null. */
   String declaredTypeName(TypeInfo t, Tree scope, ExpressionTree e) {
@@ -1838,6 +1932,7 @@ public class FrcReview extends RobotModel {
   void checkMotorSetInPeriodic() {
     for (TypeInfo t : types.values().stream().filter(x -> x.project && isSubsystem(x))
         .sorted(Comparator.comparing(x -> x.fqn)).toList()) {
+      if (isMechanismV3(t)) continue; // the Commands v3 scheduler does not call periodic()
       for (MethodInfo m : methodsNamed(t, "periodic")) {
         if (!m.paramTypeNames.isEmpty() || m.tree.getBody() == null) continue;
         MotorCall mc = findMotorOutput(t, m.tree, m.tree.getBody(), 0, new HashSet<>(),
@@ -2168,7 +2263,7 @@ public class FrcReview extends RobotModel {
         "ArmFeedforward", "ElevatorFeedforward", "Slot0Configs", "Slot1Configs", "Slot2Configs"));
   }
   /** Calls whose number arguments are setpoints or gains. */
-  static final Set<String> MAGIC_CALLS = Set.of("set", "setVoltage", "setReference", "setSetpoint",
+  static final Set<String> MAGIC_CALLS = Set.of("set", "setThrottle", "setVoltage", "setReference", "setSetpoint",
       "setGoal", "withPosition", "withVelocity", "withOutput", "withKP", "withKI", "withKD", "withKS",
       "withKV", "withKA", "withKG", "setP", "setI", "setD", "setFF", "pid", "pidf", "velocityFF",
       "setTolerance", "setTargetPosition", "setTargetVelocity", "setPosition", "setAngle",
@@ -2508,7 +2603,7 @@ public class FrcReview extends RobotModel {
         int sp = match.indexOf(' ');
         if (sp < 0) continue;
         String kind = match.substring(0, sp);
-        if (!Set.of("import", "type", "call", "name").contains(kind)) continue;
+        if (!Set.of("import", "type", "call", "name", "motor", "override").contains(kind)) continue;
         String req = cells[1].replace("`", "").trim();
         out.add(new ApiRule(kind, match.substring(sp + 1).trim(), req.equals("\u2014") || req.isEmpty() ? null : req,
             yearOrNull(cells[2]), yearOrNull(cells[3]), cells[4].trim(), f.getFileName().toString()));
@@ -2539,6 +2634,10 @@ public class FrcReview extends RobotModel {
           + " removed APIs were not checked.");
       return;
     }
+    if (gradleRioVersion().contains("alpha"))
+      warnings.add("The project uses WPILib " + gradleRioVersion() + ", an alpha release. The API"
+          + " references describe the newest release checked, so some removed or renamed APIs may"
+          + " still exist in this alpha.");
     int oldest = covers.values().stream().min(Integer::compare).orElse(season);
     if (season > oldest) {
       List<String> stale = covers.entrySet().stream().filter(e -> e.getValue() < season)
@@ -2589,6 +2688,24 @@ public class FrcReview extends RobotModel {
               return super.visitMethodInvocation(mi, v);
             }
           }, null);
+          case "motor" -> {
+            for (Tree member : t.tree.getMembers())
+              member.accept(new TreeScanner<Void, Void>() {
+                @Override public Void visitMethodInvocation(MethodInvocationTree mi, Void v) {
+                  // One argument at most: Phoenix 5's set(mode, value) is a different method.
+                  if (methodName(mi).equals(r.match()) && mi.getArguments().size() <= 1
+                      && mi.getMethodSelect() instanceof MemberSelectTree ms
+                      && MOTOR_TYPES.contains(String.valueOf(declaredTypeName(t, member, ms.getExpression()))))
+                    lines.add(line(t.cu, mi));
+                  return super.visitMethodInvocation(mi, v);
+                }
+              }, null);
+          }
+          case "override" -> {
+            if (isRobotClass(t))
+              for (MethodInfo m : methodsNamed(t, r.match()))
+                if (m.paramTypeNames.isEmpty()) lines.add(m.line);
+          }
           case "name" -> t.tree.accept(new TreeScanner<Void, Void>() {
             @Override public Void visitIdentifier(IdentifierTree id, Void v) {
               if (id.getName().contentEquals(r.match())) lines.add(line(t.cu, id));
@@ -2607,22 +2724,27 @@ public class FrcReview extends RobotModel {
       Map<String, List<ApiRule>> groups = new TreeMap<>();
       for (ApiRule r : hits.keySet()) {
         boolean removed = r.removed() != null && season >= r.removed();
-        groups.computeIfAbsent(r.source() + (removed ? " removed" : " deprecated"), k -> new ArrayList<>()).add(r);
+        // Renamed robot methods are apart: without @Override they build, but never run.
+        String kind = r.kind().equals("override") ? " robot methods" : "";
+        groups.computeIfAbsent(r.source() + kind + (removed ? " removed" : " deprecated"), k -> new ArrayList<>()).add(r);
       }
       for (Map.Entry<String, List<ApiRule>> g : groups.entrySet()) {
         boolean removed = g.getKey().endsWith(" removed");
         List<ApiRule> rs = new ArrayList<>(g.getValue());
         rs.sort(Comparator.comparing(r -> hits.get(r).get(0)));
         int first = hits.get(rs.get(0)).get(0);
+        String effect = rs.get(0).kind().equals("override")
+            ? ", so WPILib never calls it (and with @Override this code will not build)"
+            : ", so this code will not build";
         StringBuilder msg = new StringBuilder();
         if (rs.size() == 1) {
           ApiRule r = rs.get(0);
-          msg.append(apiName(r)).append(removed ? " was removed in " + r.removed() + ", so this code will not build"
+          msg.append(apiName(r)).append(removed ? " was removed in " + r.removed() + effect
               + " for season " + season + "." : " is deprecated since " + r.deprecated()
               + (r.removed() != null ? " and is removed in " + r.removed() + "." : " and will be removed in a later season."))
               .append(" Use instead: ").append(clean(r.instead())).append(".");
         } else {
-          msg.append(rs.size()).append(removed ? " APIs used here were removed, so this code will not build for season "
+          msg.append(rs.size()).append(removed ? " APIs used here were removed" + effect.replace("calls it", "calls them") + " for season "
               + season + ":" : " APIs used here are deprecated, and will stop building once they are removed:");
           for (ApiRule r : rs)
             msg.append(" ").append(apiName(r)).append(" (").append(removed ? "removed " + r.removed()
@@ -2644,7 +2766,12 @@ public class FrcReview extends RobotModel {
   }
 
   static String apiName(ApiRule r) {
-    return r.kind().equals("call") ? r.match() + "(...)" : r.match();
+    return switch (r.kind()) {
+      case "call" -> r.match() + "(...)";
+      case "motor" -> "motor " + r.match() + "(...)";
+      case "override" -> r.match() + "()";
+      default -> r.match();
+    };
   }
 
   static String clean(String s) {
@@ -3055,7 +3182,7 @@ public class FrcReview extends RobotModel {
     String season = yearOf(gradleRioVersion());
     List<Map<String, String>> vds = vendordeps();
     if (season == null) {
-      Set<String> years = vds.stream().map(v -> yearOf(v.get("frcYear"))).filter(Objects::nonNull)
+      Set<String> years = vds.stream().map(v -> yearOf(vendorYear(v))).filter(Objects::nonNull)
           .collect(Collectors.toCollection(TreeSet::new));
       if (years.size() > 1)
         warnings.add("Vendordeps are from different seasons (" + String.join(", ", years)
@@ -3063,14 +3190,14 @@ public class FrcReview extends RobotModel {
       return;
     }
     for (Map<String, String> v : vds) {
-      String year = yearOf(v.get("frcYear"));
+      String year = yearOf(vendorYear(v));
       if (year == null || year.equals(season)) continue;
       add("VENDOR-MISMATCH", "high", v.get("file"), 1, null,
           v.get("name") + " " + v.get("version") + " is for the " + year + " season, but the project"
               + " uses GradleRIO " + gradleRioVersion() + " (" + season + "). Vendor libraries must"
               + " match the WPILib season, or the code may not build or may fail on the robot."
               + " Install the " + season + " version (WPILib: Manage Vendor Libraries).",
-          "\"frcYear\": \"" + v.get("frcYear") + "\"");
+          "\"" + (v.containsKey("frcYear") ? "frcYear" : "wpilibYear") + "\": \"" + vendorYear(v) + "\"");
     }
   }
 
@@ -3506,8 +3633,9 @@ class RobotModel {
     }
     DiagnosticCollector<JavaFileObject> diags = new DiagnosticCollector<>();
     StandardJavaFileManager fm = jc.getStandardFileManager(diags, null, StandardCharsets.UTF_8);
-    JavacTask task = (JavacTask) jc.getTask(null, fm, diags, List.of("-proc:none"), null,
-        fm.getJavaFileObjectsFromPaths(files));
+    List<JavaFileObject> inputs = new ArrayList<>();
+    for (JavaFileObject o : fm.getJavaFileObjectsFromPaths(files)) inputs.add(withoutModuleImports(o));
+    JavacTask task = (JavacTask) jc.getTask(null, fm, diags, List.of("-proc:none"), null, inputs);
     Iterable<? extends CompilationUnitTree> units = task.parse();
     positions = Trees.instance(task).getSourcePositions();
     Map<String, Integer> errorsPerFile = new TreeMap<>();
@@ -3537,6 +3665,27 @@ class RobotModel {
         if (t instanceof ClassTree ct) collectType(ct, cu, pkg, single, star, file, null);
     }
     return true;
+  }
+
+  static final Pattern MODULE_IMPORT = Pattern.compile("(?m)^([ \\t]*)import[ \\t]+module[ \\t]+([\\w.]+)[ \\t]*;");
+
+  /**
+   * WPILib 2027 code may use Java 25 module imports (import module wpilib.command3;), which an older
+   * JDK cannot parse. Reads each as the package import it stands for, on the same line; modules that
+   * are not WPILib's are left out.
+   */
+  static JavaFileObject withoutModuleImports(JavaFileObject file) throws IOException {
+    String text = file.getCharContent(true).toString();
+    Matcher m = MODULE_IMPORT.matcher(text);
+    if (!m.find()) return file;
+    String plain = m.replaceAll(x -> {
+      String module = x.group(2);
+      boolean wpilib = module.equals("wpilib") || module.startsWith("wpilib.");
+      return Matcher.quoteReplacement(x.group(1) + (wpilib ? "import org." + module + ".*;" : ""));
+    });
+    return new SimpleJavaFileObject(file.toUri(), JavaFileObject.Kind.SOURCE) {
+      @Override public CharSequence getCharContent(boolean ignoreEncodingErrors) { return plain; }
+    };
   }
 
   void countFramework(String imp) {
@@ -3775,7 +3924,7 @@ class RobotModel {
   // ---------------------------------------------------------------------------------------------
 
   static final Set<String> ROBOT_BASES = Set.of("TimedRobot", "TimesliceRobot", "IterativeRobotBase",
-      "RobotBase", "LoggedRobot", "CommandRobot");
+      "RobotBase", "LoggedRobot", "CommandRobot", "OpModeRobot", "LoggedOpModeRobot");
   static final Set<String> SUBSYSTEM_BASES = Set.of("SubsystemBase", "Subsystem", "Mechanism");
   static final Pattern COMMAND_BASE = Pattern.compile(
       "(Command|CommandBase|\\w*CommandGroup|InstantCommand|RunCommand|StartEndCommand|"
