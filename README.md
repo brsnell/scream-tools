@@ -127,6 +127,11 @@ scan also lists what changes on the robot: button bindings, default commands, CA
 subsystems, changed constants (gains, current limits, soft limits and speeds first) and autos.
 The mentor report groups these changes immediately after the summary.
 
+**2027.** The scan reads `org.wpilib` and Commands v3 projects, including Java 25 module imports, and
+knows which command loops yield. The WPILib list covers the 2027 beta; the vendor libraries' 2027
+releases are still alphas, so their lists are partial and the scan says so. Command endings, cleanup
+and requirements in Commands v3 are left to the reviewing agent.
+
 Findings in vendor helper files copied into a project unchanged (`LimelightHelpers.java`) are left
 out, with a warning.
 
@@ -310,7 +315,8 @@ that output is identical across runs, and that the page loads nothing from the n
 
 For frc-code-review it scans `tests/fixtures/review-bad-robot`, which has one planted problem per
 rule next to look-alike code that must not be flagged, and compares the result with
-`tests/fixtures/review-bad-robot.expected` exactly. It also checks that the clean fixtures give no
+`tests/fixtures/review-bad-robot.expected` exactly. `review-v3-robot` does the same for 2027 and
+Commands v3 code. It also checks that the clean fixtures give no
 findings, and tests `--files`, `--ref`, team rules and the Java-only check. CI runs the same tests
 on Linux, macOS and Windows with JDK 17, 21 and 25.
 

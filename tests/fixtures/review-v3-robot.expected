@@ -1,0 +1,11 @@
+API-DEPRECATED src/main/java/first/robot/Robot.java:29
+API-DEPRECATED src/main/java/first/robot/mechanisms/Roller.java:24
+CAN-DUP src/main/java/first/robot/mechanisms/Arm.java:19
+LOOP-ALLOC src/main/java/first/robot/mechanisms/Roller.java:32
+LOOP-BLOCK src/main/java/first/robot/Robot.java:33
+LOOP-BLOCK src/main/java/first/robot/mechanisms/Arm.java:55
+LOOP-BLOCK src/main/java/first/robot/opmodes/Drive.java:9
+LOOP-PRINT src/main/java/first/robot/Robot.java:38
+LOOP-PRINT src/main/java/first/robot/mechanisms/Roller.java:23
+MOTOR-NO-CURRENT-LIMIT src/main/java/first/robot/mechanisms/Roller.java:16
+VENDOR-MISMATCH vendordeps/REVLib.json:1
