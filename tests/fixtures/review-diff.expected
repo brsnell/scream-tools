@@ -1,0 +1,32 @@
+bindings: changed | controller="driver (port 0)" | trigger="a.onTrue" | before="elevator.score()" | after="shooter.shoot()" | file="src/main/java/frc/robot/RobotContainer.java" | line=20
+bindings: removed | controller="driver (port 0)" | trigger="b.whileTrue" | before="climber.climb()" | file="src/main/java/frc/robot/RobotContainer.java" | line=21 | in="base"
+bindings: changed | controller="driver (port 0)" | trigger="x.whileTrue" | before="intake.collect()" | after="intake.eject()" | file="src/main/java/frc/robot/RobotContainer.java" | line=21
+bindings: added | controller="driver (port 0)" | trigger="y.onTrue" | after="elevator.score()" | file="src/main/java/frc/robot/RobotContainer.java" | line=22
+defaultCommands: changed | mechanism="Drive" | before="drive.arcade()" | after="drive.slowArcade()" | file="src/main/java/frc/robot/RobotContainer.java" | line=17
+defaultCommands: added | mechanism="Elevator" | after="elevator.hold()" | file="src/main/java/frc/robot/RobotContainer.java" | line=18
+defaultCommands: removed | mechanism="Intake" | before="intake.idle()" | file="src/main/java/frc/robot/RobotContainer.java" | line=18 | in="base"
+canDevices: removed | type="TalonFX" | field="Climber.motor" | before="13" | file="src/main/java/frc/robot/subsystems/Climber.java" | line=9 | in="base"
+canDevices: changed | type="TalonFX" | field="Drive.right" | before="2" | after="3" | file="src/main/java/frc/robot/subsystems/Drive.java" | line=10
+canDevices: added | type="TalonFX" | field="Shooter.motor" | after="14" | file="src/main/java/frc/robot/subsystems/Shooter.java" | line=9
+mechanisms: removed | name="Climber" | file="src/main/java/frc/robot/subsystems/Climber.java" | line=8 | in="base"
+mechanisms: added | name="Shooter" | file="src/main/java/frc/robot/subsystems/Shooter.java" | line=8
+constants: changed | name="Constants.ElevatorConstants.KP" | kind="gain" | before="8.0" | after="40.0" | file="src/main/java/frc/robot/Constants.java" | line=15
+constants: changed | name="Constants.ElevatorConstants.CONFIG.CurrentLimits.StatorCurrentLimit" | kind="current limit" | before="60" | after="80" | file="src/main/java/frc/robot/Constants.java" | line=23
+constants: changed | name="Constants.ElevatorConstants.MAX_HEIGHT_METERS" | kind="limit" | before="1.2" | after="1.4" | file="src/main/java/frc/robot/Constants.java" | line=16
+constants: changed | name="Constants.IntakeConstants.COLLECT_SPEED" | kind="speed" | before="0.5" | after="0.7" | file="src/main/java/frc/robot/Constants.java" | line=28
+constants: changed | name="Constants.ElevatorConstants.SCORE_HEIGHT_METERS" | kind="setpoint" | before="0.9" | after="1.1" | file="src/main/java/frc/robot/Constants.java" | line=17
+constants: changed | name="Constants.CanIds.DRIVE_RIGHT" | kind="id or port" | before="2" | after="3" | file="src/main/java/frc/robot/Constants.java" | line=8
+constants: changed | name="Constants.IntakeConstants.LOG_NAME" | kind="other" | before="\"Intake\"" | after="\"IntakeRoller\"" | file="src/main/java/frc/robot/Constants.java" | line=29
+autos: added | kind="Choreo trajectory" | file="src/main/deploy/choreo/Center.traj"
+autos: changed | kind="PathPlanner auto" | file="src/main/deploy/pathplanner/autos/OnePiece.auto"
+autos: removed | kind="PathPlanner auto" | file="src/main/deploy/pathplanner/autos/Test.auto"
+autos: added | kind="PathPlanner auto" | file="src/main/deploy/pathplanner/autos/TwoPiece.auto"
+autos: changed | kind="PathPlanner path" | file="src/main/deploy/pathplanner/paths/ToReef.path"
+summary: bindings=4
+summary: defaultCommands=3
+summary: canDevices=3
+summary: mechanisms=2
+summary: constants=7
+summary: constantsAddedOrRemoved=3
+summary: autos=5
+summary: total=24

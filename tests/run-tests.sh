@@ -282,6 +282,21 @@ for fx in v2-command-robot v3-mechanism-robot; do
   expect "review: clean fixture $fx has no findings" /dev/null "$work/clean-$fx.txt"
 done
 
+# The bad robot with every planted problem fixed: a finding here is a false alarm.
+clean="$fixtures/review-clean-robot"
+"$review" --project "$clean" --out "$work/clean.json" 2> /dev/null
+finding_list "$work/clean.json" > "$work/clean.txt"
+expect "review: the clean robot has no findings" /dev/null "$work/clean.txt"
+check "review: the clean robot's CAN IDs were read" "$work/clean.json" 'shared only by alternative implementations'
+# Every rule needs a planted case (an expected finding) and a "clean: RULE" case in the clean robot.
+tr -d '\r' < "$work/clean.json" | sed -n 's/^ *"id": "\([A-Z-]*\)",*$/\1/p' | LC_ALL=C sort > "$work/rules.txt"
+cat "$fixtures/review-bad-robot.expected" "$fixtures/review-velocity.expected" \
+  | tr -d '\r' | cut -d' ' -f1 | LC_ALL=C sort -u > "$work/planted-rules.txt"
+grep -rhoE 'clean: [A-Z-]+(, [A-Z-]+)*' "$clean" | sed 's/^clean: //' | tr -d ' ' | tr ',' '\n' \
+  | LC_ALL=C sort -u > "$work/clean-rules.txt"
+expect "review: every rule has a planted case" "$work/rules.txt" "$work/planted-rules.txt"
+expect "review: every rule has a clean case" "$work/rules.txt" "$work/clean-rules.txt"
+
 # --files scopes Java findings while retaining project-file findings.
 "$review" --project "$bad" --files src/main/java/frc/robot/subsystems/Shooter.java \
   --out "$work/files.json" 2> /dev/null
@@ -392,6 +407,34 @@ if command -v git > /dev/null 2>&1; then
   expect_code "review: unknown --base is a warning, not an error" 0 "$review" --project "$work/diff" --base no-such-branch
   "$review" --project "$work/diff" --base no-such-branch --out "$work/diff4.json" 2> /dev/null
   check "review: unknown --base warns" "$work/diff4.json" 'No behavior diff'
+
+  # The whole behavior diff between two versions of one robot: every kind of change, nothing else.
+  # Prints one line per change, in the order reported: "kind: change | field=value | ...".
+  behavior_list() {
+    tr -d '\r' < "$1" | awk '
+      /^  "behaviorDiff": / { on = 1; next }
+      on && /^  [^ ]/ { exit }
+      !on { next }
+      /^    "[A-Za-z]+": [[{]/ { kind = $1; gsub(/[":]/, "", kind); next }
+      /^      [{]/ { row = ""; next }
+      /^      [}]/ { print kind ": " row; next }
+      /^        "/ || (kind == "summary" && /^      "/) {
+        k = $1; gsub(/[":]/, "", k)
+        v = $0; sub(/^ *"[A-Za-z]+": /, "", v); sub(/,$/, "", v)
+        if (kind == "summary") print "summary: " k "=" v
+        else if (k == "change") { gsub(/"/, "", v); row = v }
+        else row = row " | " k "=" v
+      }'
+  }
+  cp -R "$fixtures/review-diff/base" "$work/versions"
+  ( cd "$work/versions" && git init -q && git add -A \
+    && git -c user.name=test -c user.email=test@example.com commit -q -m base )
+  rm -rf "$work/versions/src"
+  cp -R "$fixtures/review-diff/head/." "$work/versions"
+  "$review" --project "$work/versions" --base HEAD --out "$work/versions.json" 2> /dev/null
+  behavior_list "$work/versions.json" > "$work/versions.txt"
+  expect "review: behavior diff lists every change between the two versions, nothing else" \
+    "$fixtures/review-diff.expected" "$work/versions.txt"
 else
   echo "note: git not found; skipped the --ref and --base tests"
 fi
