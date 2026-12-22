@@ -310,8 +310,10 @@ that output is identical across runs, and that the page loads nothing from the n
 
 For frc-code-review it scans `tests/fixtures/review-bad-robot`, which has one planted problem per
 rule next to look-alike code that must not be flagged, and compares the result with
-`tests/fixtures/review-bad-robot.expected` exactly. It also checks that the clean fixtures give no
-findings, and tests `--files`, `--ref`, team rules and the Java-only check. CI runs the same tests
+`tests/fixtures/review-bad-robot.expected` exactly. `tests/fixtures/review-clean-robot` is the same
+robot with every problem fixed, and must give no findings. The two versions in
+`tests/fixtures/review-diff` must give exactly the behavior changes in `review-diff.expected`. The
+tests also cover `--files`, `--ref`, team rules and the Java-only check. CI runs the same tests
 on Linux, macOS and Windows with JDK 17, 21 and 25.
 
 Contributions are welcome. If the tool misreads your team's code, a pull request that adds a small

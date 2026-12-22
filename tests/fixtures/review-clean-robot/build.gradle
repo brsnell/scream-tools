@@ -1,0 +1,5 @@
+// clean: VENDOR-MISMATCH (every file in vendordeps/ is for this season)
+plugins {
+    id "java"
+    id "edu.wpi.first.GradleRIO" version "2026.2.1"
+}
