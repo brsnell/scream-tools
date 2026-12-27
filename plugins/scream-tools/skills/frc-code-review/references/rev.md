@@ -1,10 +1,13 @@
 # REVLib
 
-Last checked: 2026-12-22 · Covers seasons up to: 2026
+Last checked: 2026-12-27 · Covers seasons up to: 2027
 
 REVLib 2025 renamed the SPARK classes and replaced the `set...` configuration methods with
 configuration objects (`SparkMaxConfig`, `SparkFlexConfig`) applied with
 `configure(config, ResetMode..., PersistMode...)`.
+
+The 2027 rows describe `2027.0.0-beta-1` (2026-12-24), the first 2027 beta. Recheck them against the final
+2027 release. Some do not apply yet to a project still on a 2027 alpha.
 
 | Match | Requires import | Deprecated | Removed | Use instead |
 | --- | --- | --- | --- | --- |
@@ -18,10 +21,14 @@ configuration objects (`SparkMaxConfig`, `SparkFlexConfig`) applied with
 | `call getPIDController` | com.revrobotics | — | 2025 | `getClosedLoopController()`, with gains set in `config.closedLoop` |
 | `name kSmartMotion` | com.revrobotics | 2025 | 2026 | MAXMotion: `ControlType.kMAXMotionPositionControl`, tuned in `config.closedLoop.maxMotion` |
 | `name kSmartVelocity` | com.revrobotics | 2025 | 2026 | MAXMotion: `ControlType.kMAXMotionVelocityControl` |
-| `call setReference` | com.revrobotics | 2026 | — | `setSetpoint(...)` on the closed-loop controller |
+| `call setReference` | com.revrobotics | 2026 | 2027 | `setSetpoint(...)` on the closed-loop controller |
 | `call positionConversionFactor` | com.revrobotics | — | 2027 | nothing: SPARK encoders report rotations and RPM. Convert in robot code, and re-check gains, setpoints and soft limits, which are now in those units |
 | `call velocityConversionFactor` | com.revrobotics | — | 2027 | nothing: SPARK encoders report rotations and RPM. Convert in robot code, and re-check gains, setpoints and soft limits, which are now in those units |
 | `call zeroCentered` | com.revrobotics | 2027 | — | `rangeOffset(...)` |
+| `call dutyCycleZeroCentered` | com.revrobotics | 2027 | — | `dutyCycleRangeOffset(...)` |
+| `type Presets` | com.revrobotics | — | 2027 | the `MotorPreset` and `EncoderPreset` enums, such as `MotorPreset.kREV_NEO` |
+| `call uvwAverageDepth` | com.revrobotics | — | 2027 | nothing: the SPARK firmware now filters hall sensor velocity itself |
+| `call uvwMeasurementPeriod` | com.revrobotics | — | 2027 | nothing: the SPARK firmware now filters hall sensor velocity itself |
 
 ## Sources
 
@@ -34,20 +41,34 @@ and the [2024 to 2025 migration guide](https://docs.revrobotics.com/revlib/24-to
   and restoreFactoryDefaults()". Also deprecates `kSmartMotion` and `kSmartVelocity`.
 - 2026.0.0: "Removes SmartMotion in favor of MAXMotion"; "Deprecates setReference() in favor of
   setSetpoint()".
-- 2027 (alpha): REV's
+- 2027 (beta): checked 2026-12-27 against REV's
   [2027 changelog](https://github.com/wpilibsuite/SystemcoreTesting/blob/main/REV.md), up to
-  `2027.0.0-alpha-9`, and the [REVLib API docs](https://codedocs.revrobotics.com/java/com/revrobotics/spark/sparkmax),
-  which already describe 2027. "Removes Conversion Factors in SPARKs and MAXSplineEncoder"
-  (alpha 7); "Deprecates AbsoluteEncoderConfig.zeroCentered(). Use rangeOffset() instead" (alpha 7).
+  `2027.0.0-beta-1`, and the [REVLib API docs](https://codedocs.revrobotics.com/java/com/revrobotics/spark/sparkmax),
+  which describe the beta. "Removes Conversion Factors in SPARKs and MAXSplineEncoder", "Removes hall
+  sensor velocity averaging configurations" and "Deprecates AbsoluteEncoderConfig.zeroCentered()"
+  (alpha 7); "Replaces the `Presets` classes with the `MotorPreset` and `EncoderPreset` enums" and
+  "Removes `disable()`" (beta 1; `references/wpilib.md` has the `disable()` row for every motor).
+- `setReference(...)`: alpha 4 "Removes deprecated functions" without naming them, and the
+  [closed-loop controller docs](https://codedocs.revrobotics.com/java/com/revrobotics/spark/sparkclosedloopcontroller)
+  now list only `setSetpoint(...)`.
+
+## 2027 changes the scan cannot find
+
+Look for these when reviewing a 2027 project.
+
+- **Constructor**: `new SparkMax(CANPort.CAN_S0, id, type)`.
+- **Status getters** such as `getAppliedOutput()` return a `Signal` that needs `.get()`.
+- **`SparkBase` and `SparkBaseConfig` references**: absolute encoders, analog sensors, limit switches,
+  secondary current limits and the smart current free limit moved to `SparkExtended` and
+  `SparkExtendedConfig`. `SparkMax` and `SparkFlex` variables still have them.
+- **Config order**: call those config methods before any `SparkBaseConfig` method in a chain, as in
+  `config.smartCurrentLimit(40, 20).inverted(true)`.
+- **`new SparkBaseConfig()`** no longer builds: use `SparkMaxConfig`, `SparkFlexConfig` or `SparkLiteConfig`.
+- **`measurementPeriod(...)`** on the alternate and external encoder configs used to apply half the
+  value. Remove any workaround that doubled it.
+- **Simulation**: `SparkSim` was reworked. `setPosition()`, `setVelocity()`, `setAppliedOutput()` and
+  `setMotorCurrent()` are gone, and `iterate(double, double, double)` is deprecated.
 
 ## Not known yet for 2027
 
-- The newest 2027 release is an alpha. As of 2026-12-22 WPILib's
-  [compatibility table](https://github.com/wpilibsuite/SystemcoreTesting#third-party-library-compatibility-by-wpilib-version)
-  lists no REVLib release for the WPILib beta, and REV's main changelog page stops at 2026.0.5.
-- Alpha 4 "Removes deprecated functions" without naming them. The current API docs list only
-  `setSetpoint(...)`, so `setReference(...)` is probably gone, but its row stays "deprecated" until
-  REV says so.
-- Not in the table, for the review to check: the constructor is now
-  `new SparkMax(CANPort.CAN_S0, id, type)`, and status getters such as `getAppliedOutput()` return a
-  `Signal` that needs `.get()`.
+- When the final 2027 release comes, and whether it changes anything from the beta.

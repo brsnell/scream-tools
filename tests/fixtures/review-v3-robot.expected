@@ -1,3 +1,7 @@
+API-DEPRECATED src/main/java/first/robot/OldVendorCalls.java:12
+API-DEPRECATED src/main/java/first/robot/OldVendorCalls.java:16
+API-DEPRECATED src/main/java/first/robot/OldVendorCalls.java:17
+API-DEPRECATED src/main/java/first/robot/OldVendorCalls.java:19
 API-DEPRECATED src/main/java/first/robot/Robot.java:29
 API-DEPRECATED src/main/java/first/robot/mechanisms/Roller.java:24
 CAN-DUP src/main/java/first/robot/mechanisms/Arm.java:19

@@ -1,6 +1,6 @@
 # API changes by season
 
-Last checked: 2026-12-22 · Covers seasons up to: 2026
+Last checked: 2026-12-27 · Covers seasons up to: 2026
 
 This file is read by the scan (`API-DEPRECATED`) and by the agent. Each library has its own file,
 listed below; this one explains the format.
@@ -34,5 +34,6 @@ To update for a new season, add rows and change `Last checked` and `Covers seaso
 project's season is newer than a file covers, the scan says so in a warning instead of guessing.
 While a season is in alpha or beta, add the rows a source confirms, but raise a file's covered season
 only once its changes are nearly complete. List what is unknown under `Not known yet for <season>`.
-WPILib covers 2027 from its first beta; the vendor libraries are still alphas.
+WPILib, Phoenix 6, REVLib and AdvantageKit cover 2027 from their first betas. PathPlannerLib and
+PhotonLib have no release for the WPILib beta yet.
 Only add rows you have checked in the library's release notes or API docs.
