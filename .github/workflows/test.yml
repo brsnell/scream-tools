@@ -1,8 +1,16 @@
 name: test
 
+# Branches are tested through their pull request. Testing every push as well would run each
+# pull request commit twice.
 on:
   push:
+    branches: [main]
   pull_request:
+
+# A new push to a pull request replaces the run for its previous commit. Runs on main always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -12,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         java: ["17", "21", "25"]
     runs-on: ${{ matrix.os }}
     steps:
@@ -23,4 +31,37 @@ jobs:
           java-version: ${{ matrix.java }}
       - name: Run fixture tests
         shell: bash
+        run: tests/run-tests.sh
+
+  # GitHub's macOS runners are scarce, and a job that waits too long for one is cancelled. So macOS
+  # tests every JDK in one job, which needs one runner instead of three.
+  fixtures-macos:
+    name: fixtures (macos-latest, 17 + 21 + 25)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Run fixture tests (JDK 17)
+        run: tests/run-tests.sh
+      - name: Set up JDK 21
+        if: ${{ !cancelled() }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Run fixture tests (JDK 21)
+        if: ${{ !cancelled() }}
+        run: tests/run-tests.sh
+      - name: Set up JDK 25
+        if: ${{ !cancelled() }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Run fixture tests (JDK 25)
+        if: ${{ !cancelled() }}
         run: tests/run-tests.sh
