@@ -128,8 +128,9 @@ subsystems, changed constants (gains, current limits, soft limits and speeds fir
 The mentor report groups these changes immediately after the summary.
 
 **2027.** The scan reads `org.wpilib` and Commands v3 projects, including Java 25 module imports, and
-knows which command loops yield. The WPILib list covers the 2027 beta; the vendor libraries' 2027
-releases are still alphas, so their lists are partial and the scan says so. Command endings, cleanup
+knows which command loops yield. The WPILib, Phoenix 6, REVLib and AdvantageKit
+lists cover their 2027 betas. PathPlannerLib and PhotonLib have no release for the WPILib beta yet, so
+their lists are partial and the scan says so. Command endings, cleanup
 and requirements in Commands v3 are left to the reviewing agent.
 
 Findings in vendor helper files copied into a project unchanged (`LimelightHelpers.java`) are left

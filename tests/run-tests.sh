@@ -260,7 +260,17 @@ check "review: renamed robot method names its replacement" "$work/review-v3.json
 check "review: SPARKs on different 2027 buses do not clash" "$work/review-v3.json" \
   '2 REV motor controllers use CAN ID 5 on CAN bus \"CANPort.CAN_S0\"'
 check_not "review: a vendor library still in alpha is not called covered" "$work/review-v3.json" 'wpilib\.md \(up to'
-check "review: vendor references are listed as not covering 2027" "$work/review-v3.json" 'rev.md (up to 2026)'
+check "review: vendor references are listed as not covering 2027" "$work/review-v3.json" \
+  'pathplanner.md (up to 2026), photonvision.md (up to 2026)'
+check_not "review: vendor references checked against a 2027 beta are not listed" "$work/review-v3.json" \
+  '(ctre-phoenix|rev|advantagekit)\.md \(up to'
+check "review: 2027 AdvantageKit removals name WPILib tunables" "$work/review-v3.json" \
+  'LoggedNetworkNumber (removed 2027; use WPILib'
+check "review: 2027 Phoenix 6 renames are found" "$work/review-v3.json" \
+  'getPigeon2(...) was removed in 2027, so this code will not build for season 2027. Use instead: getPigeon()'
+check "review: 2027 REVLib removals are found" "$work/review-v3.json" \
+  'Presets (removed 2027; use the MotorPreset'
+check "review: disable() on a motor is gone in 2027" "$work/review-v3.json" 'motor disable(...) was removed in 2027'
 check "review: a mechanism without limits" "$work/bad.json" \
   'ClimberPracticeBot looks like a position mechanism'
 check_not "review: a soft limit set in a constants config counts" "$work/bad.json" \

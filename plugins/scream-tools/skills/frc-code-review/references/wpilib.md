@@ -44,6 +44,7 @@ kickoff release. Some do not apply yet to a project still on a 2027 alpha.
 | `import edu.wpi.first.wpilibj.interfaces.Gyro` | — | 2024 | 2025 | the gyro's own class, and `getRotation2d()` |
 | `motor set` | — | — | 2027 | `setThrottle(...)` (WPILib, Phoenix 6 and REVLib motor controllers all renamed it) |
 | `motor get` | — | — | 2027 | `getThrottle()` |
+| `motor disable` | — | — | 2027 | `setThrottle(0)`, or `stopMotor()` on a Phoenix 6 or REVLib motor |
 | `override robotInit` | org.wpilib | — | 2027 | the `Robot()` constructor |
 | `override disabledInit` | org.wpilib | — | 2027 | `disabledStart()` |
 | `override autonomousInit` | org.wpilib | — | 2027 | `autonomousStart()` |
@@ -122,7 +123,7 @@ These compile, or cannot be matched by name. Look for them when reviewing a 2027
 - **DriverStation** is split: match data such as `getAlliance()` is in `MatchState`, and
   `isEnabled()` and similar are in `RobotState`.
 - **MotorController** has no `stopMotor()` or `disable()` in the WPILib interface: use
-  `setThrottle(0)`. Phoenix 6 and REVLib motors still have both.
+  `setThrottle(0)`. Phoenix 6 and REVLib motors still have `stopMotor()`, but not `disable()`.
 - **MathUtil**: `clamp` is now `Math.clamp`, `interpolate` is `lerp` and `inverseInterpolate` is
   `inverseLerp`.
 - **Translation2d.getAngle()** returns an optional.
