@@ -1027,8 +1027,9 @@ class RobotModel {
     }
     DiagnosticCollector<JavaFileObject> diags = new DiagnosticCollector<>();
     StandardJavaFileManager fm = jc.getStandardFileManager(diags, null, StandardCharsets.UTF_8);
-    JavacTask task = (JavacTask) jc.getTask(null, fm, diags, List.of("-proc:none"), null,
-        fm.getJavaFileObjectsFromPaths(files));
+    List<JavaFileObject> inputs = new ArrayList<>();
+    for (JavaFileObject o : fm.getJavaFileObjectsFromPaths(files)) inputs.add(withoutModuleImports(o));
+    JavacTask task = (JavacTask) jc.getTask(null, fm, diags, List.of("-proc:none"), null, inputs);
     Iterable<? extends CompilationUnitTree> units = task.parse();
     positions = Trees.instance(task).getSourcePositions();
     Map<String, Integer> errorsPerFile = new TreeMap<>();
@@ -1058,6 +1059,27 @@ class RobotModel {
         if (t instanceof ClassTree ct) collectType(ct, cu, pkg, single, star, file, null);
     }
     return true;
+  }
+
+  static final Pattern MODULE_IMPORT = Pattern.compile("(?m)^([ \\t]*)import[ \\t]+module[ \\t]+([\\w.]+)[ \\t]*;");
+
+  /**
+   * WPILib 2027 code may use Java 25 module imports (import module wpilib.command3;), which an older
+   * JDK cannot parse. Reads each as the package import it stands for, on the same line; modules that
+   * are not WPILib's are left out.
+   */
+  static JavaFileObject withoutModuleImports(JavaFileObject file) throws IOException {
+    String text = file.getCharContent(true).toString();
+    Matcher m = MODULE_IMPORT.matcher(text);
+    if (!m.find()) return file;
+    String plain = m.replaceAll(x -> {
+      String module = x.group(2);
+      boolean wpilib = module.equals("wpilib") || module.startsWith("wpilib.");
+      return Matcher.quoteReplacement(x.group(1) + (wpilib ? "import org." + module + ".*;" : ""));
+    });
+    return new SimpleJavaFileObject(file.toUri(), JavaFileObject.Kind.SOURCE) {
+      @Override public CharSequence getCharContent(boolean ignoreEncodingErrors) { return plain; }
+    };
   }
 
   void countFramework(String imp) {
@@ -1296,7 +1318,7 @@ class RobotModel {
   // ---------------------------------------------------------------------------------------------
 
   static final Set<String> ROBOT_BASES = Set.of("TimedRobot", "TimesliceRobot", "IterativeRobotBase",
-      "RobotBase", "LoggedRobot", "CommandRobot");
+      "RobotBase", "LoggedRobot", "CommandRobot", "OpModeRobot", "LoggedOpModeRobot");
   static final Set<String> SUBSYSTEM_BASES = Set.of("SubsystemBase", "Subsystem", "Mechanism");
   static final Pattern COMMAND_BASE = Pattern.compile(
       "(Command|CommandBase|\\w*CommandGroup|InstantCommand|RunCommand|StartEndCommand|"

@@ -171,6 +171,19 @@ Work through these in order, most serious first. Skip what does not apply.
 not sure an API exists or changed in that season, say so instead of guessing, but only inside a
 finding that depends on it. Never add a separate item just to say you are unsure.
 
+**Commands v3** (`org.wpilib.command3`). The scan checks loops inside coroutines, but not command
+endings, cleanup or requirements, so read each command yourself:
+
+- Every loop in a command body needs `coroutine.yield()` or another pausing call, or the whole robot
+  program stops there.
+- `run(...)` ends when its body returns. `runRepeatedly(...)`, `coroutine.park()` and
+  `while (true)` run until something interrupts them.
+- Code after the last pause runs only on a normal finish. To stop a motor on interruption too, look for
+  `whenExited(...)` or `whenCanceled(...)`, or a default command that stops it.
+- `Command.noRequirements(...)` must not drive a mechanism directly. Use the mechanism's `run(...)` or
+  `Command.requiring(...)`.
+- The scheduler does not call `periodic()` on a `Mechanism`; something must call it.
+
 When a finding depends on a physical detail, cite the code that raises the question and identify
 the specific check (for example, which controller ID to inspect after finding duplicate IDs).
 

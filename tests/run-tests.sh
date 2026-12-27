@@ -235,6 +235,32 @@ check "review: degrees passed where radians are needed" "$work/bad.json" \
   'tan(launchAngleDegrees) needs radians'
 check "review: degrees and radians combined" "$work/bad.json" \
   'combines a value named in degrees with one named in radians'
+
+# 2027: org.wpilib, Commands v3 and the renamed 2027 APIs.
+"$review" --project "$fixtures/v3-mechanism-robot" --out "$work/v3.json" 2> /dev/null
+finding_list "$work/v3.json" > "$work/v3.txt"
+: > "$work/empty.expected"
+expect "review: a clean Commands v3 robot has no findings" "$work/empty.expected" "$work/v3.txt"
+check "review: an alpha WPILib release is warned about" "$work/v3.json" 'an alpha release'
+v3="$fixtures/review-v3-robot"
+"$review" --project "$v3" --out "$work/review-v3.json" 2> /dev/null
+finding_list "$work/review-v3.json" > "$work/review-v3.txt"
+expect "review: 2027 planted problems found, correct coroutines left alone" \
+  "$fixtures/review-v3-robot.expected" "$work/review-v3.txt"
+check "review: module imports count as Commands v3" "$work/review-v3.json" '"commandFramework": "Commands v3"'
+check_not "review: module imports parse on every JDK" "$work/review-v3.json" 'Parse errors'
+check "review: Commands v3 limits are stated" "$work/review-v3.json" 'do not check Commands v3 code'
+check_not "review: a beta WPILib release gets no alpha warning" "$work/review-v3.json" 'an alpha release'
+check "review: a loop that never yields names the coroutine fix" "$work/review-v3.json" \
+  'Call coroutine.yield() in the loop'
+check "review: 2027 vendordep season read" "$work/review-v3.json" '"wpilibYear": "2026"'
+check "review: renamed motor call names its replacement" "$work/review-v3.json" 'motor set(...) was removed in 2027, so this code will not build for season 2027. Use instead: setThrottle(...)'
+check "review: renamed robot method names its replacement" "$work/review-v3.json" \
+  'autonomousInit() was removed in 2027, so WPILib never calls it (and with @Override this code will not build) for season 2027. Use instead: autonomousStart()'
+check "review: SPARKs on different 2027 buses do not clash" "$work/review-v3.json" \
+  '2 REV motor controllers use CAN ID 5 on CAN bus \"CANPort.CAN_S0\"'
+check_not "review: a vendor library still in alpha is not called covered" "$work/review-v3.json" 'wpilib\.md \(up to'
+check "review: vendor references are listed as not covering 2027" "$work/review-v3.json" 'rev.md (up to 2026)'
 check "review: a mechanism without limits" "$work/bad.json" \
   'ClimberPracticeBot looks like a position mechanism'
 check_not "review: a soft limit set in a constants config counts" "$work/bad.json" \
@@ -258,7 +284,7 @@ bad_rows=$(for f in "$refs"/*.md; do tr -d '\r' < "$f" | awk -v f="$(basename "$
     n = split($0, c, "|")
     m = c[2]; gsub(/[` ]/, " ", m); sub(/^ +/, "", m)
     d = c[4]; r = c[5]; gsub(/[ `]/, "", d); gsub(/[ `]/, "", r)
-    ok = (n == 7) && m ~ /^(import|type|call|name) [A-Za-z0-9_.]+ *$/ \
+    ok = (n == 7) && m ~ /^(import|type|call|name|motor|override) [A-Za-z0-9_.]+ *$/ \
       && (d == "—" || d ~ /^[0-9][0-9][0-9][0-9]$/) && (r == "—" || r ~ /^[0-9][0-9][0-9][0-9]$/) && !(d == "—" && r == "—")
     if (!ok) print f ": " $0
   }'; done)
