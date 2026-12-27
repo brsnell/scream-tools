@@ -150,9 +150,8 @@ that creates and binds it (`Robot`, `RobotContainer`). Most real problems need t
 2. **Scan.** Run `scripts/run.sh --project <dir> [--files ...] [--base <ref>]`, which writes
    `findings.json`. The agent reads the JSON; it never re-derives scan results from the source.
 3. **Confirm.** Each scan finding is a lead. The agent opens the line, checks the context, and
-   either keeps it, rewrites it in plain words, or drops it as a false positive. Dropped leads are
-   listed briefly at the end of a mentor report ("checked and fine"), so a mentor can see the scan
-   did its job.
+   either keeps it, rewrites it in plain words, or drops it as a false positive. Dropped leads stay
+   out of the report, except for one worth explaining in the summary.
 4. **Review.** Work through section 7 for things a scan cannot judge: does the behavior match
    intent, is the math right (check one value by hand), is the structure sensible.
 5. **Report.** Section 9.
@@ -182,31 +181,35 @@ That is why every finding carries a **confidence**, and why the agent confirms e
 fields, methods, subsystems, commands, bindings, constants). Each skill folder must stay
 self-contained so it can be copied alone, so `FrcReview.java` carries its own copy of that model.
 To stop the copies drifting, the model lives between marker comments in both files, and
-`tests/check-skills.sh` (or a new `tests/check-shared-model.sh`) fails if the two blocks differ.
+`tests/check-shared-model.sh` fails if the two blocks differ.
 
 **Command line**
 
 ```
 run.sh --project DIR        robot project (default: current folder)
-       [--files F...]       limit findings to these files (the rest of the project is still read)
+       [--files F...]       limit Java findings to these files (the rest of the project is still
+                            read, and findings in project files such as vendordeps are kept)
        [--ref REF]          review this git ref (a branch or a fetched PR) instead of the
                             working tree, read with git archive; the checkout is not touched
        [--base REF]         also produce the behavior diff against this git ref (mentor mode)
        [--out FILE]         default: print JSON to stdout
+       [--references DIR]   the season API lists (default: ../references next to the script)
+       [--version]          print the version and stop
 ```
 
-Exit codes follow `frc-visualize-code`: `0` done, `2` bad arguments or no Java sources, `4` no
-JDK 17+, plus `5` not a Java robot project (C++ or RobotPy found, no Java). Findings never change
-the exit code.
+Exit codes follow `frc-visualize-code`: `0` done, `2` bad arguments, no Java sources or no
+`--files` match, `4` no JDK 17+, plus `5` not a Java robot project (C++ or RobotPy found, no
+Java). Findings never change the exit code.
 
 **Output: `findings.json`**
 
 ```json
 {
-  "tool": "frc-code-review-scan",
-  "version": "1",
-  "project": { "season": "2026", "gradleRio": "2026.2.1", "namespace": "edu.wpi.first",
-               "framework": "Commands v2", "vendordeps": [{"name": "Phoenix6", "version": "26.1.0"}] },
+  "tool": "frc-code-review 1.6.0",
+  "project": { "season": "2026", "gradleRio": "2026.2.1", "commandFramework": "Commands v2",
+               "vendordeps": [{"name": "CTRE-Phoenix (v6)", "version": "26.1.0"}] },
+  "teamRules": { "source": [], "settings": {} },
+  "summary": { "must-fix": 1, "should-fix": 0, "small-thing": 0 },
   "findings": [
     {
       "rule": "LOOP-CONFIG",
@@ -220,10 +223,12 @@ the exit code.
       "related": [{ "file": "...", "line": 12, "note": "config built here" }]
     }
   ],
-  "behaviorDiff": null,
-  "warnings": []
+  "warnings": [],
+  "rulesChecked": [{ "id": "LOOP-BLOCK", "severity": "must-fix", "title": "..." }]
 }
 ```
+
+The example is shortened. With `--base`, the output also has `behaviorDiff` (section 6).
 
 Output is sorted and byte-identical between runs, as with `frc-visualize-code`.
 
@@ -248,6 +253,8 @@ Severity is the default; the agent may lower it after reading the context, and m
 | `MECH-UNUSED` | A subsystem that no binding, default command or auto refers to | small-thing | medium | |
 | `FLOAT-EQ` | `==` or `!=` between `double` or `float` values | should-fix | medium | |
 | `UNITS-MIX` | Degrees and radians mixed in one expression or field (`Math.toRadians` missing, `Degrees` passed where radians are named) | should-fix | low | Name-based heuristics only: a name's camelCase or snake_case words decide (`deg`, `degrees`, `rad`, `radians`; `radius` is not radians), plus `getDegrees()` / `getRadians()`. |
+| `PHOENIX-RPM` | A value named as RPM passed to a Phoenix 6 `VelocityVoltage` request, which takes rotations per second | should-fix | low | By argument name; a value divided by 60 or wrapped in a unit is left alone. |
+| `GEAR-RATIO-DIRECTION` | An RPM method that multiplies TalonFX velocity by a ratio documented as motor turns per mechanism turn | should-fix | low | Reads the comment on the ratio's declaration. Skipped when the project sets a feedback ratio in the motor's configuration. |
 | `API-DEPRECATED` | APIs deprecated or removed for the project's season (from the season reference files), with the replacement | should-fix (must-fix once removed) | high | One finding per file, library and status, listing each API with its other lines as related locations. |
 | `VENDOR-MISMATCH` | Vendordeps from different seasons, or not matching the GradleRIO year | should-fix | high | |
 | `MERGE-MARKER` | Leftover `<<<<<<<`, `=======`, `>>>>>>>` lines | must-fix | high | |
@@ -292,14 +299,20 @@ As built (tuned on public team repositories over 30 commits of history):
 ```json
 "behaviorDiff": {
   "base": "main",
-  "bindings": [{ "change": "changed", "controller": "driver (port 0)", "trigger": "a: onTrue",
+  "bindings": [{ "change": "changed", "controller": "driver (port 0)", "trigger": "a.onTrue",
                  "before": "intake.run()", "after": "superstructure.collect()" }],
   "defaultCommands": [],
-  "canDevices": [{ "change": "added", "type": "TalonFX", "id": 14, "field": "Shooter.feeder" }],
-  "constants": [{ "name": "ElevatorConstants.KP", "before": "8.0", "after": "40.0",
-                  "kind": "gain" }]
+  "canDevices": [{ "change": "added", "type": "TalonFX", "field": "Shooter.feeder", "after": "14" }],
+  "mechanisms": [{ "change": "added", "name": "Shooter" }],
+  "constants": [{ "change": "changed", "name": "Constants.ElevatorConstants.KP", "kind": "gain",
+                  "before": "8.0", "after": "40.0" }],
+  "autos": [{ "change": "added", "kind": "PathPlanner auto", "file": "src/main/deploy/..." }],
+  "summary": { "bindings": 1, "constantsAddedOrRemoved": 0, "total": 5 }
 }
 ```
+
+Each change also gives its `file` and `line`, with `"in": "base"` when it is only in the base
+(shortened above).
 
 The report shows this first in mentor mode, in plain words, because it is what drive teams and
 mentors most need to know before merging.
@@ -347,20 +360,19 @@ fenced `scream-review` block of settings that the scan also reads:
 ## Code review rules
 
 ```scream-review
-constant-prefix: none        # none | k | either
-radians-only: true           # degrees only at the dashboard
 raise: MOTOR-SET-IN-PERIODIC # treat as must-fix
 ignore: CONST-MAGIC
 ```
 
+- Constants have no `k` prefix. Angles are radians; degrees only at the dashboard.
 - Every mechanism has a State enum with IDLE and TESTING.
 - Use our TalonFXMotor wrapper, never raw TalonFX.
 ````
 
 - The **agent** applies the whole section, prose included, as the team's rules.
-- The **scan** reads only the `scream-review` block, from `AGENTS.md` and `CLAUDE.md` at the
-  project root. If both files have a block and a setting differs, `AGENTS.md` wins and the scan
-  adds a warning.
+- The **scan** reads only the `scream-review` block (`raise` and `ignore`), from `AGENTS.md` and
+  `CLAUDE.md` at the project root. If both files have a block and a setting differs, `AGENTS.md`
+  wins and the scan adds a warning.
 - Without a `Code review rules` section, the skill uses neutral defaults and does not comment on
   house-style choices that teams disagree on (constant prefixes, field prefixes).
 - In teacher and mentor reports, a finding that comes from a team rule says so ("team rule:
@@ -385,7 +397,8 @@ skipped with a warning.
 ### Mentor mode
 
 ```
-FRC code review: <target> (<mode>, <season>, <framework>)
+Summary
+<target, goal and first priority in one sentence>
 
 What this changes on the robot            (only with a base: from behaviorDiff)
 - Driver A now runs superstructure.collect() instead of intake.run().
@@ -393,8 +406,8 @@ What this changes on the robot            (only with a base: from behaviorDiff)
 - ElevatorConstants.KP: 8.0 → 40.0 (5x). Check on the robot before a match.
 
 Must fix before the next match
-1. Elevator.java:57: periodic() applies the motor configuration every loop. That floods the CAN
-   bus and slows every loop. Move it to the constructor.
+- Elevator.java:57: periodic() applies the motor configuration every loop. That floods the CAN
+  bus and slows every loop. Move it to the constructor.
 
 Should fix
 ...
@@ -404,17 +417,15 @@ Small things
 
 Done well
 - ...
-
-Checked and fine
-- 3 scan leads dropped after reading the code (CAN-DUP on Drive: different buses; ...).
 ```
+
+`SKILL.md` holds the full rules for this report, such as its length limit.
 
 - Every finding: `file:line`, what happens on the robot, what to do, and why it matters.
 - Repeated issues are grouped ("all eight motors in `Intake.java` lack current limits").
 - No invented findings to fill a section; empty sections are left out.
-- If the user asks, the same report is written to `CODE-REVIEW.md`, or posted as a pull-request
-  review comment with `gh` (only when `gh` is installed and signed in; otherwise the skill says so
-  and offers the file instead).
+- If the user asks, the same report is written to `CODE-REVIEW.md`. The skill offers to post it on
+  the pull request but never does so itself: publishing is a separate, explicitly authorized action.
 
 ### Teacher mode
 
@@ -448,14 +459,17 @@ plugins/scream-tools/skills/frc-code-review/
     run.sh                    finds the WPILib JDK, runs FrcReview.java
     FrcReview.java            the scan and behavior diff (single file, no dependencies)
   references/
-    wpilib-2026.md  wpilib-2027.md  ctre-phoenix6.md  rev.md
-    advantagekit.md  pathplanner.md  vision.md
+    api-changes.md            format of the season API lists
+    wpilib.md  ctre-phoenix.md  rev.md  advantagekit.md  pathplanner.md  photonvision.md
     teacher-mode.md           guiding-question examples, by rule
-    example-rules.md          a sample "Code review rules" section for AGENTS.md / CLAUDE.md
+    team-rules.md             a sample "Code review rules" section for AGENTS.md / CLAUDE.md
 tests/fixtures/
-  review-bad-robot/           a small robot with one planted problem per rule
-  review-clean-robot/         the same robot fixed: no must-fix findings allowed
-  review-diff/                base and head versions for the behavior diff
+  review-bad-robot/           a small robot with planted problems; review-bad-robot.expected lists them
+  review-clean-robot/         the same robot fixed: no findings allowed
+  review-velocity/            planted and clean cases for PHOENIX-RPM and GEAR-RATIO-DIRECTION
+  review-command-cleanup/     cleanup cases for CMD-NO-STOP
+  review-diff/                base and head versions; review-diff.expected lists the behavior diff
+  review-cpp-robot/           a C++ robot, which the scan refuses
 ```
 
 README gets a section for the new skill with install steps for Claude Code, Codex and Grok.
@@ -463,9 +477,14 @@ README gets a section for the new skill with install steps for Claude Code, Code
 ## 12. Testing
 
 - `tests/check-skills.sh` passes (name, description, frontmatter, no Claude-only substitutions).
-- **Every rule has a planted case** in `review-bad-robot` and a test that expects it at the
-  right file and line, and **a clean case** in `review-clean-robot` that must not trigger it.
-- The behavior diff is checked against known changes between the two `review-diff` versions.
+- **Every rule has a planted case** in `review-bad-robot` (or `review-velocity`) and a test that
+  expects it at the right file and line, and **a clean case** in `review-clean-robot` that must not
+  trigger it. Clean cases are marked `clean: RULE-ID` in a comment. The tests compare both sets with
+  `rulesChecked`, so a new rule fails until it has both.
+- The clean robot must have no findings at all, which is stricter than no must-fix findings.
+- The behavior diff between the two `review-diff` versions must match `review-diff.expected`
+  exactly: every kind of change is listed, and a renamed device or reformatted constant is not.
+  Tests on an edited copy of `review-bad-robot` cover `--ref`, an unchanged base and an unknown one.
 - Output is byte-identical across two runs.
 - CI on Linux, macOS and Windows with JDK 17, 21 and 25, as today.
 - Before release: run the scan on a few public team repositories from the survey and read the
@@ -480,13 +499,13 @@ README gets a section for the new skill with install steps for Claude Code, Code
 3. `SKILL.md` with both modes, using the scan.
 4. Remaining rules and the season reference files. Done: `CMD-NO-REQUIREMENT`,
    `CMD-NEVER-ENDS`, `MOTOR-NO-CURRENT-LIMIT`, `LOOP-ALLOC`, `MOTOR-SET-IN-PERIODIC`, `FLOAT-EQ`,
-   `CMD-NO-STOP`, `MECH-UNUSED`, `CONST-MAGIC`, `MECH-NO-LIMIT`, `UNITS-MIX`, `API-DEPRECATED`
-   (all 17 rules in section 5).
+   `CMD-NO-STOP`, `MECH-UNUSED`, `CONST-MAGIC`, `MECH-NO-LIMIT`, `UNITS-MIX`, `API-DEPRECATED`,
+   `PHOENIX-RPM`, `GEAR-RATIO-DIRECTION` (all 22 rules in section 5).
    Tuning from public team code: `LOOP-ALLOC` leaves out small value objects (`Translation2d`,
    `Pose2d`), which are normal in WPILib code; `FLOAT-EQ` reports only readings and calculations,
    not change checks or config values; findings in a vendored `LimelightHelpers.java` are dropped.
 5. Behavior diff (`--base`). Done.
-6. Team rules from `AGENTS.md` / `CLAUDE.md`.
+6. Team rules from `AGENTS.md` / `CLAUDE.md`. Done.
 7. Trial on public team repositories; tune; README; release.
 
 Steps 1–3 give a usable skill on their own.
