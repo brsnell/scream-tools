@@ -408,6 +408,12 @@ public class FrcReview extends RobotModel {
     return m;
   }
 
+  /**
+   * The keys that name a vendordep's season: frcYear up to 2026 ("2026"), wpilibYear in the 2027
+   * alphas ("2027_alpha7") and wpilibVersion from the 2027 beta on ("2027.1-1").
+   */
+  static final List<String> SEASON_KEYS = List.of("frcYear", "wpilibYear", "wpilibVersion");
+
   List<Map<String, String>> vendordeps() {
     List<Map<String, String>> out = new ArrayList<>();
     Path dir = projectDir.resolve("vendordeps");
@@ -419,8 +425,8 @@ public class FrcReview extends RobotModel {
         v.put("file", "vendordeps/" + p.getFileName());
         v.put("name", jsonString(text, "name"));
         v.put("version", jsonString(text, "version"));
-        // 2027 vendordeps name the season wpilibYear, for example "2027_alpha7".
-        String key = jsonString(text, "frcYear").isEmpty() ? "wpilibYear" : "frcYear";
+        String key = SEASON_KEYS.stream().filter(k -> !jsonString(text, k).isEmpty())
+            .findFirst().orElse("frcYear");
         v.put(key, jsonString(text, key));
         out.add(v);
       }
@@ -429,8 +435,12 @@ public class FrcReview extends RobotModel {
     return out;
   }
 
+  static String seasonKey(Map<String, String> vendordep) {
+    return SEASON_KEYS.stream().filter(vendordep::containsKey).findFirst().orElseThrow();
+  }
+
   static String vendorYear(Map<String, String> vendordep) {
-    return Objects.requireNonNullElse(vendordep.get("frcYear"), vendordep.get("wpilibYear"));
+    return vendordep.get(seasonKey(vendordep));
   }
 
   /** The first top-level-looking "key": "value" (or number) in a small JSON file. */
@@ -3197,7 +3207,7 @@ public class FrcReview extends RobotModel {
               + " uses GradleRIO " + gradleRioVersion() + " (" + season + "). Vendor libraries must"
               + " match the WPILib season, or the code may not build or may fail on the robot."
               + " Install the " + season + " version (WPILib: Manage Vendor Libraries).",
-          "\"" + (v.containsKey("frcYear") ? "frcYear" : "wpilibYear") + "\": \"" + vendorYear(v) + "\"");
+          "\"" + seasonKey(v) + "\": \"" + vendorYear(v) + "\"");
     }
   }
 

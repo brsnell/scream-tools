@@ -254,6 +254,22 @@ check_not "review: a beta WPILib release gets no alpha warning" "$work/review-v3
 check "review: a loop that never yields names the coroutine fix" "$work/review-v3.json" \
   'Call coroutine.yield() in the loop'
 check "review: 2027 vendordep season read" "$work/review-v3.json" '"wpilibYear": "2026"'
+# 2027 beta vendordeps name the season wpilibVersion.
+cp -R "$fixtures/review-clean-robot" "$work/beta-vendor"
+printf '{\n  "fileName": "REVLib.json",\n  "name": "REVLib",\n  "version": "2027.0.0-beta-1",\n  "wpilibVersion": "2027.1-1"\n}\n' \
+  > "$work/beta-vendor/vendordeps/REVLib.json"
+"$review" --project "$work/beta-vendor" --out "$work/beta-vendor.json" 2> /dev/null
+finding_list "$work/beta-vendor.json" > "$work/beta-vendor.txt"
+printf 'VENDOR-MISMATCH vendordeps/REVLib.json:1\n' > "$work/beta-vendor.expected"
+expect "review: a 2027 beta vendordep in a 2026 project is found" "$work/beta-vendor.expected" "$work/beta-vendor.txt"
+check "review: 2027 beta vendordep season read" "$work/beta-vendor.json" \
+  'REVLib 2027.0.0-beta-1 is for the 2027 season'
+cp -R "$fixtures/v3-mechanism-robot" "$work/beta-match"
+mkdir -p "$work/beta-match/vendordeps"
+cp "$work/beta-vendor/vendordeps/REVLib.json" "$work/beta-match/vendordeps/"
+"$review" --project "$work/beta-match" --out "$work/beta-match.json" 2> /dev/null
+finding_list "$work/beta-match.json" > "$work/beta-match.txt"
+expect "review: a 2027 beta vendordep in a 2027 project is fine" "$work/empty.expected" "$work/beta-match.txt"
 check "review: renamed motor call names its replacement" "$work/review-v3.json" 'motor set(...) was removed in 2027, so this code will not build for season 2027. Use instead: setThrottle(...)'
 check "review: renamed robot method names its replacement" "$work/review-v3.json" \
   'autonomousInit() was removed in 2027, so WPILib never calls it (and with @Override this code will not build) for season 2027. Use instead: autonomousStart()'
